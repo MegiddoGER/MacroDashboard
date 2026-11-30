@@ -1342,103 +1342,6 @@ function filterCongress(type, btn) {
 <!-- ═══ Plotly Rendering ═══ -->
 <script>
 (function(){
-  function deepMerge(base, override) {
-    var result = {};
-    for (var k in base) { result[k] = base[k]; }
-    for (var k in override) {
-      if (override[k] && typeof override[k] === 'object' && !Array.isArray(override[k]) && base[k] && typeof base[k] === 'object') {
-        result[k] = deepMerge(base[k], override[k]);
-      } else {
-        result[k] = override[k];
-      }
-    }
-    return result;
-  }
-
-  // ── Fullscreen handler (global scope for Plotly modebar access) ──
-  window.openFullscreen = function(gd) {
-    try {
-      if (!gd || !gd.data || !gd.data.length) return;
-
-      var overlay = document.createElement('div');
-      overlay.className = 'chart-fullscreen-overlay';
-      var wrap = document.createElement('div');
-      wrap.className = 'chart-fullscreen-wrap';
-      var closeBtn = document.createElement('button');
-      closeBtn.className = 'chart-fullscreen-close';
-      closeBtn.innerHTML = '✕ Schließen';
-      var chartDiv = document.createElement('div');
-      chartDiv.style.width = '100%';
-      chartDiv.style.height = '100%';
-      wrap.appendChild(closeBtn);
-      wrap.appendChild(chartDiv);
-      overlay.appendChild(wrap);
-      document.body.appendChild(overlay);
-
-      // Clone data safely — trace-by-trace copy
-      var clonedData = [];
-      for (var i = 0; i < gd.data.length; i++) {
-        var trace = {};
-        var src = gd.data[i];
-        for (var key in src) {
-          if (src.hasOwnProperty(key)) {
-            try { trace[key] = JSON.parse(JSON.stringify(src[key])); }
-            catch(e2) { /* skip unserializable props */ }
-          }
-        }
-        clonedData.push(trace);
-      }
-
-      // Clone layout safely
-      var clonedLayout = {};
-      for (var key in gd.layout) {
-        if (gd.layout.hasOwnProperty(key)) {
-          try { clonedLayout[key] = JSON.parse(JSON.stringify(gd.layout[key])); }
-          catch(e3) { /* skip */ }
-        }
-      }
-      var fsLayout = deepMerge(window.PLOTLY_LAYOUT || {}, clonedLayout);
-      delete fsLayout.height;
-      delete fsLayout.width;
-      fsLayout.autosize = true;
-
-      Plotly.newPlot(chartDiv, clonedData, fsLayout, {
-        displayModeBar: true, scrollZoom: true, responsive: true
-      });
-
-      function closeOverlay() {
-        Plotly.purge(chartDiv);
-        overlay.remove();
-        document.removeEventListener('keydown', escHandler);
-      }
-      function escHandler(ev) { if (ev.key === 'Escape') closeOverlay(); }
-      closeBtn.onclick = closeOverlay;
-      overlay.addEventListener('click', function(ev) { if (ev.target === overlay) closeOverlay(); });
-      document.addEventListener('keydown', escHandler);
-      requestAnimationFrame(function() { overlay.classList.add('active'); });
-    } catch(err) {
-      console.error('Fullscreen error:', err);
-    }
-  };
-
-  // ── Fullscreen modebar button definition ──
-  var fullscreenButton = {
-    name: 'fullscreen',
-    title: 'Vollbild',
-    icon: Plotly.Icons.autoscale,
-    click: function(gd) {
-      window.openFullscreen(gd);
-    }
-  };
-
-  // ── Plotly config with fullscreen button ──
-  var plotlyConfig = {
-    displayModeBar: true,
-    scrollZoom: false,
-    responsive: true,
-    modeBarButtonsToAdd: [fullscreenButton]
-  };
-
   const charts = {
     'chart-candle': {{ charts.candlestick|safe }},
     'chart-rsi': {{ charts.rsi|safe }},
@@ -1460,10 +1363,7 @@ function filterCongress(type, btn) {
   };
   for (const [id, fig] of Object.entries(charts)) {
     const el = document.getElementById(id);
-    if (el && fig) {
-      var layout = deepMerge(PLOTLY_LAYOUT, fig.layout || {});
-      Plotly.newPlot(el, fig.data, layout, plotlyConfig);
-    }
+    if (el && fig) plotFigure(el, fig);
   }
 
   // Re-render visible charts on tab switch

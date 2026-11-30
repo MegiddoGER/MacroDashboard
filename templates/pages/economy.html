@@ -55,9 +55,9 @@
 
 <!-- Commodities -->
 <h4> Rohstoffmärkte</h4>
-<div class="grid-2" style="gap:var(--gap);">
-  <div>{% if charts.gold != "null" %}<div id="chart-gold" class="chart-container" style="height:350px;"></div>{% else %}<div class="alert alert-info">Gold-Daten nicht verfügbar.</div>{% endif %}</div>
-  <div>{% if charts.oil != "null" %}<div id="chart-oil" class="chart-container" style="height:350px;"></div>{% else %}<div class="alert alert-info">Rohöl-Daten nicht verfügbar.</div>{% endif %}</div>
+<div class="grid-2">
+  {% if charts.gold != "null" %}<div class="card"><div id="chart-gold" class="chart-container" style="height:350px;"></div></div>{% else %}<div class="alert alert-info">Gold-Daten nicht verfügbar.</div>{% endif %}
+  {% if charts.oil != "null" %}<div class="card"><div id="chart-oil" class="chart-container" style="height:350px;"></div></div>{% else %}<div class="alert alert-info">Rohöl-Daten nicht verfügbar.</div>{% endif %}
 </div>
 
 <hr>
@@ -65,7 +65,7 @@
 <!-- Yield Spread -->
 <h4>Zinsstrukturkurve (Yield Spread)</h4>
 {% if charts.yield != "null" %}
-<div id="chart-yield" class="chart-container" style="height:400px;"></div>
+<div class="card"><div id="chart-yield" class="chart-container" style="height:400px;"></div></div>
 <div class="grid-3" style="gap:12px;margin-top:12px;">
   <div class="metric-card"><div class="metric-label">Aktueller Spread</div><div class="metric-value">{{ "%.2f %%"|format(spread_val) if spread_val is not none else '—' }}</div></div>
   <div class="metric-card"><div class="metric-label">10J-Rendite</div><div class="metric-value">{{ "%.2f %%"|format(ten_y) if ten_y is not none else '—' }}</div></div>
@@ -78,7 +78,7 @@
 <!-- Inflation -->
 <h4>Inflationsrate Deutschland</h4>
 {% if charts.inflation != "null" %}
-<div id="chart-inflation" class="chart-container" style="height:350px;"></div>
+<div class="card"><div id="chart-inflation" class="chart-container" style="height:350px;"></div></div>
 <div class="grid-2" style="gap:12px;margin-top:12px;">
   <div class="metric-card"><div class="metric-label">Aktuelle Rate</div><div class="metric-value">{{ "%.1f %%"|format(infl_val) if infl_val is not none else '—' }}</div></div>
   <div class="metric-card"><div class="metric-label">EZB-Ziel</div><div class="metric-value">2.0 %</div></div>
@@ -127,18 +127,6 @@
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {
-  function deepMerge(base, override) {
-    var result = {};
-    for (var k in base) { result[k] = base[k]; }
-    for (var k in override) {
-      if (override[k] && typeof override[k] === 'object' && !Array.isArray(override[k]) && base[k] && typeof base[k] === 'object') {
-        result[k] = deepMerge(base[k], override[k]);
-      } else {
-        result[k] = override[k];
-      }
-    }
-    return result;
-  }
   const charts = {
     'chart-gold': {{ charts.gold|safe }},
     'chart-oil': {{ charts.oil|safe }},
@@ -149,10 +137,7 @@ document.addEventListener('DOMContentLoaded', function() {
   for (const [id, fig] of Object.entries(charts)) {
     const el = document.getElementById(id);
     if (el && fig) {
-      // Ensure PLOTLY_LAYOUT exists before using it
-      var baseLayout = window.PLOTLY_LAYOUT || {};
-      var layout = deepMerge(baseLayout, fig.layout || {});
-      Plotly.newPlot(el, fig.data, layout, {displayModeBar:true, scrollZoom:false, responsive:true});
+      plotFigure(el, fig);
       plotted.push(el);
     }
   }

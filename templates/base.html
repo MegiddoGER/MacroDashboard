@@ -144,10 +144,73 @@
             },
         };
 
-        // Render a Plotly chart from JSON (used by HTMX responses)
+        function deepMerge(base, override) {
+            var result = {};
+            for (var k in base) { result[k] = base[k]; }
+            for (var k in override) {
+                if (override[k] && typeof override[k] === 'object' && !Array.isArray(override[k]) && base[k] && typeof base[k] === 'object') {
+                    result[k] = deepMerge(base[k], override[k]);
+                } else {
+                    result[k] = override[k];
+                }
+            }
+            return result;
+        }
+
+        // ── Vollbild für Plotly-Charts (Modebar-Knopf) ──
+        window.openFullscreen = function(gd) {
+            if (!gd || !gd.data || !gd.data.length) return;
+
+            var overlay = document.createElement('div');
+            overlay.className = 'chart-fullscreen-overlay';
+            var wrap = document.createElement('div');
+            wrap.className = 'chart-fullscreen-wrap';
+            var closeBtn = document.createElement('button');
+            closeBtn.className = 'chart-fullscreen-close';
+            closeBtn.innerHTML = '✕ Schließen';
+            var chartDiv = document.createElement('div');
+            chartDiv.style.width = '100%';
+            chartDiv.style.height = '100%';
+            wrap.appendChild(closeBtn);
+            wrap.appendChild(chartDiv);
+            overlay.appendChild(wrap);
+            document.body.appendChild(overlay);
+
+            var fig = JSON.parse(Plotly.Plots.graphJson(gd));
+            var fsLayout = deepMerge(PLOTLY_LAYOUT, fig.layout);
+            delete fsLayout.height;
+            delete fsLayout.width;
+            fsLayout.autosize = true;
+            Plotly.newPlot(chartDiv, fig.data, fsLayout,
+                           Object.assign({}, PLOTLY_CONFIG, {scrollZoom: true, modeBarButtonsToAdd: []}));
+
+            function closeOverlay() {
+                Plotly.purge(chartDiv);
+                overlay.remove();
+                document.removeEventListener('keydown', escHandler);
+            }
+            function escHandler(ev) { if (ev.key === 'Escape') closeOverlay(); }
+            closeBtn.onclick = closeOverlay;
+            overlay.addEventListener('click', function(ev) { if (ev.target === overlay) closeOverlay(); });
+            document.addEventListener('keydown', escHandler);
+            requestAnimationFrame(function() { overlay.classList.add('active'); });
+        };
+
+        window.PLOTLY_CONFIG = {
+            displayModeBar: true,
+            scrollZoom: false,
+            responsive: true,
+            modeBarButtonsToAdd: [{name: 'fullscreen', title: 'Vollbild', icon: Plotly.Icons.autoscale, click: openFullscreen}],
+        };
+
+        // Figur aus Python (fig.to_json) mit Theme-Defaults und Vollbild-Knopf zeichnen
+        function plotFigure(el, fig) {
+            return Plotly.newPlot(el, fig.data, deepMerge(PLOTLY_LAYOUT, fig.layout || {}), PLOTLY_CONFIG);
+        }
+
+        // Für HTMX-Antworten, die die Figur als JSON-String liefern
         function renderPlotly(elementId, figJson) {
-            const fig = JSON.parse(figJson);
-            Plotly.newPlot(elementId, fig.data, fig.layout, {displayModeBar: true, scrollZoom: false});
+            plotFigure(elementId, JSON.parse(figJson));
         }
 
         // ── Autocomplete Logic ──

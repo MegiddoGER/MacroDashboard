@@ -26,12 +26,12 @@ async def economy_page(request: Request):
     charts = {}
     try:
         gold = cached_history("GC=F", "5y")
-        charts["gold"] = fig_to_json(plot_timeseries(gold, "Gold (GC=F)", color="#f59e0b")) if gold is not None else "null"
+        charts["gold"] = fig_to_json(plot_timeseries(gold, "Gold (GC=F)", color="#f59e0b", unit="$")) if gold is not None else "null"
     except Exception:
         charts["gold"] = "null"
     try:
         oil = cached_history("CL=F", "5y")
-        charts["oil"] = fig_to_json(plot_timeseries(oil, "Rohöl (CL=F)", color="#3b82f6")) if oil is not None else "null"
+        charts["oil"] = fig_to_json(plot_timeseries(oil, "Rohöl (CL=F)", color="#3b82f6", unit="$")) if oil is not None else "null"
     except Exception:
         charts["oil"] = "null"
 

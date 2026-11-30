@@ -45,6 +45,14 @@ LAYOUT_DEFAULTS: dict[str, Any] = dict(
 )
 
 
+def _clear_scale(fig, unit: str) -> None:
+    """Klare Skala: Achsenlinien, sichtbares Raster, Einheit an den Y-Ticks."""
+    axis = dict(showline=True, linecolor="rgba(148,163,184,0.30)",
+                gridcolor="rgba(148,163,184,0.12)")
+    fig.update_xaxes(**axis)
+    fig.update_yaxes(**axis, ticksuffix=f" {unit}", nticks=8)
+
+
 def _hex_to_rgb(hex_color: str) -> str:
     h = hex_color.lstrip("#")
     return ", ".join(str(int(h[i:i + 2], 16)) for i in (0, 2, 4))
@@ -73,7 +81,8 @@ def fig_to_json(fig) -> str:
 # ---------------------------------------------------------------------------
 
 def plot_timeseries(df, title: str, y_col: str = "Close",
-                    color: str = "#00d4aa", height: int = 350) -> go.Figure:
+                    color: str = "#00d4aa", height: int = 350,
+                    unit: str = "€") -> go.Figure:
     """Linien-Chart für eine Zeitreihe (DataFrame oder Series)."""
     fig = go.Figure()
     if isinstance(df, pd.Series):
@@ -97,13 +106,14 @@ def plot_timeseries(df, title: str, y_col: str = "Close",
         fill="tonexty",
         fillcolor=f"rgba({_hex_to_rgb(color)}, 0.06)",
         name=title,
-        hovertemplate="%{y:,.2f} €<extra></extra>",
+        hovertemplate=f"%{{y:,.2f}} {unit}<extra></extra>",
     ))
     fig.update_layout(
         title=dict(text=title, font=dict(size=14)),
         height=height, showlegend=False,
         **LAYOUT_DEFAULTS,
     )
+    _clear_scale(fig, unit)
     return fig
 
 
@@ -380,13 +390,14 @@ def plot_yield_spread(df: pd.DataFrame) -> go.Figure:
         hovertemplate="Spread: %{y:.2f}%<extra></extra>",
     ))
     fig.add_hline(y=0, line_dash="dash", line_color="#ef4444", opacity=0.5,
-                  annotation_text="Inversion", annotation_position="bottom left",
+                  annotation_text="Inversion", annotation_position="bottom right",
                   annotation_font_color="#94a3b8")
     fig.update_layout(
         title=dict(text="Zinsstrukturkurve (10Y − kurzfristige Zinsen)",
                    font=dict(size=14)),
-        yaxis_title="Spread (%)", height=350, showlegend=False, **LAYOUT_DEFAULTS,
+        height=350, showlegend=False, **LAYOUT_DEFAULTS,
     )
+    _clear_scale(fig, "%")
     return fig
 
 
@@ -415,8 +426,9 @@ def plot_inflation(df: pd.DataFrame,
                   annotation_font_color="#94a3b8")
     fig.update_layout(
         title=dict(text=title, font=dict(size=14)),
-        yaxis_title="Inflation (%)", height=350, showlegend=False, **LAYOUT_DEFAULTS,
+        height=350, showlegend=False, **LAYOUT_DEFAULTS,
     )
+    _clear_scale(fig, "%")
     return fig
 
 

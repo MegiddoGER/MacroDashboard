@@ -787,6 +787,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .clock-time.clock-countdown { font-size: min(calc((100cqi - 64px) / 16), 2.5rem); }
 .clock-time::before { content: "88:88:88"; position: absolute; inset: 0; opacity: 0.07; }
 .clock-time.is-live { color: var(--accent); text-shadow: 0 0 10px var(--accent-glow); }
+.clock-time.clock-countdown { color: var(--red-text); text-shadow: 0 0 10px rgba(248, 113, 113, 0.6); }
 /* Uhrzeit links, Countdown rechts – je Beschriftung über den Ziffern. */
 .clock-readout { display: flex; flex-direction: column; gap: var(--space-2); }
 .clock-readout:last-child { align-items: flex-end; }
@@ -1073,6 +1074,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
        aus layout.css greifen, sonst klebt der Chart auf breiten Fenstern links. */
     margin-block: var(--space-3);
 }
+/* Karte als Rahmen um einen einzelnen Chart: das Karten-Padding reicht */
+.card > .chart-container:only-child { margin-block: 0; }
 
 .chart-fullscreen-overlay {
     position: fixed;
