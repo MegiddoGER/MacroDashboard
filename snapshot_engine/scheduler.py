@@ -5,8 +5,10 @@ Zwei Jobs auf einem gemeinsamen AsyncIOScheduler:
 
   1. Gating (Cron, täglich nach Börsenschluss)
      Ein günstiger Batch-Lauf über das gesamte Universum, der die fälligen
-     Ticker in die Warteschlange stellt. Nur dieser Job hängt an der Uhr: wer
-     die App nie um diese Zeit offen hat, erzeugt keine LIVE-Snapshots.
+     Ticker in die Warteschlange stellt. Nur dieser Job hängt an der Uhr.
+     Startet die App erst nach der Uhrzeit oder wacht der Rechner später auf,
+     wird der Lauf am selben Abend nachgeholt (`nachholen_noetig`); wer die
+     App an einem Tag gar nicht nach der Uhrzeit offen hat, verliert ihn.
 
   2. Drain (Intervall)
      Arbeitet die Live-Warteschlange in kleinen Häppchen ab, trägt fällige
@@ -24,13 +26,16 @@ Alle Zeiten in Europe/Berlin.
 """
 
 import logging
+from datetime import date, datetime, time, timedelta
+from typing import Optional
+from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 
 from config import SNAPSHOT_RUN_TIME
-from database import get_session
+from database import get_session, get_setting, set_setting
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +49,10 @@ DRAIN_INTERVALL_MINUTEN = 3         # Takt der Warteschlangen-Abarbeitung
 DRAIN_QUEUE_LIMIT = 8               # Ticker je Drain-Tick (Rate-Limit-Schonung)
 DRAIN_OUTCOME_LIMIT = 300           # Outcomes je Drain-Tick
 
+BERLIN = ZoneInfo("Europe/Berlin")
+GATING_LETZTER_LAUF_KEY = "gating_letzter_lauf"   # Setting: ISO-Datum (Berlin)
+NACHHOLEN_VERZOEGERUNG_S = 60       # App erst fertig starten lassen
+
 _scheduler: AsyncIOScheduler | None = None
 
 
@@ -51,15 +60,46 @@ _scheduler: AsyncIOScheduler | None = None
 # Job 1 — tägliches Gating
 # ---------------------------------------------------------------------------
 
+def _lauf_uhrzeit(uhrzeit: str = TAEGLICHER_LAUF_UHRZEIT) -> time:
+    stunde, minute = uhrzeit.split(":")
+    return time(int(stunde), int(minute))
+
+
+def nachholen_noetig(jetzt: datetime, letzter_lauf: Optional[date],
+                     uhrzeit: str = TAEGLICHER_LAUF_UHRZEIT) -> bool:
+    """Ist der heutige Gating-Lauf fällig, aber nicht gelaufen?
+
+    `jetzt` in Berlin-Zeit. Nachgeholt wird nur am selben Kalendertag: ein
+    Lauf am nächsten Morgen bewertete den Vortagesschluss unter dem neuen
+    Datum. Ein doppelter Lauf (Merker fehlt, Cron lief trotzdem) ist harmlos —
+    das Gating reiht nur Ticker ein, deren Richtung oder Kadenz es verlangt.
+    """
+    if jetzt.time() < _lauf_uhrzeit(uhrzeit):
+        return False
+    return letzter_lauf is None or letzter_lauf < jetzt.date()
+
+
+def _letzter_gating_lauf() -> Optional[date]:
+    wert = get_setting(GATING_LETZTER_LAUF_KEY)
+    try:
+        return date.fromisoformat(wert) if wert else None
+    except ValueError:
+        return None
+
+
 def _gating_job():
     """Ermittelt einmal täglich, welche Ticker neu bewertet werden müssen."""
     logger.info("═══ Gating-Lauf gestartet ═══")
+    # Startdatum, nicht Enddatum: ein Lauf über Mitternacht gilt für den Tag,
+    # an dem er begann.
+    heute = datetime.now(BERLIN).date()
     session = get_session()
     try:
         from snapshot_engine.snapshot_service import gating_lauf
         ergebnis = gating_lauf(session)
         logger.info("Gating-Lauf beendet: %d von %d Tickern eingereiht.",
                     ergebnis["eingereiht"], ergebnis["geprueft"])
+        set_setting(GATING_LETZTER_LAUF_KEY, heute.isoformat())
     except Exception as e:
         logger.error("Gating-Lauf fehlgeschlagen: %s", e, exc_info=True)
     finally:
@@ -132,15 +172,34 @@ def scheduler_starten():
 
     _scheduler = AsyncIOScheduler()
 
-    stunde, minute = TAEGLICHER_LAUF_UHRZEIT.split(":")
+    uhrzeit = _lauf_uhrzeit()
     _scheduler.add_job(
         _gating_job,
-        trigger=CronTrigger(hour=int(stunde), minute=int(minute),
-                            timezone="Europe/Berlin"),
+        trigger=CronTrigger(hour=uhrzeit.hour, minute=uhrzeit.minute,
+                            timezone=BERLIN),
         id="signal_gating",
         name="Tägliches Signal-Gating",
         replace_existing=True,
+        # Aufwachen aus dem Ruhezustand: bis Mitternacht nachholen statt
+        # (APScheduler-Vorgabe) nach 1 s verwerfen.
+        misfire_grace_time=(24 * 60 - uhrzeit.hour * 60 - uhrzeit.minute) * 60,
+        coalesce=True,
     )
+
+    # App erst nach der Uhrzeit gestartet: der Cron sieht den heutigen Termin
+    # nicht mehr, also einmalig nachholen.
+    jetzt = datetime.now(BERLIN)
+    if nachholen_noetig(jetzt, _letzter_gating_lauf()):
+        _scheduler.add_job(
+            _gating_job,
+            trigger="date",
+            run_date=jetzt + timedelta(seconds=NACHHOLEN_VERZOEGERUNG_S),
+            id="signal_gating_nachholen",
+            name="Gating nachholen",
+            replace_existing=True,
+        )
+        logger.info("Gating für %s noch nicht gelaufen — wird nachgeholt.",
+                    jetzt.date())
 
     _scheduler.add_job(
         _drain_job,
