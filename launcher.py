@@ -32,6 +32,13 @@ PORT = config.APP_PORT
 # Bind-Adressen wie 0.0.0.0 sind nicht aufrufbar — für die Browser-URL auf localhost drehen.
 _URL_HOST = "127.0.0.1" if HOST in ("0.0.0.0", "::") else HOST
 URL = f"http://{_URL_HOST}:{PORT}"
+# Bereitschaft an einer statischen Datei prüfen, nicht an "/": die Startseite
+# rechnet beim ersten Aufruf die Trefferquote über die ganze DB (kalt nach dem
+# Booten ~35 s) und blockiert dabei die Event-Loop — jede 1-s-Probe lief ins
+# Leere, der Autostart brach mit Exit 1 ab.
+READY_URL = f"{URL}/static/css/tokens.css"
+STARTUP_TIMEOUT_S = 180
+LOG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "launcher.log")
 WINDOW_SIZE = "1400,900"
 
 
@@ -107,7 +114,10 @@ def open_browser():
 
 
 def main():
-    # 1. FastAPI/Uvicorn-Server im Hintergrund starten
+    # 1. FastAPI/Uvicorn-Server im Hintergrund starten. Ausgabe ins Log statt
+    #    DEVNULL — unter pyw (Autostart) gibt es keine Konsole, ein Absturz
+    #    wäre sonst spurlos.
+    log = open(LOG_PATH, "w", encoding="utf-8")
     server_proc = subprocess.Popen(
         [
             sys.executable, "-m", "uvicorn", "main:app",
@@ -115,25 +125,25 @@ def main():
             "--port", str(PORT),
             "--timeout-keep-alive", "120",
         ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        stdout=log,
+        stderr=subprocess.STDOUT,
         cwd=os.path.dirname(os.path.abspath(__file__)),
     )
 
-    # 2. Warten bis der HTTP-Server wirklich antwortet (max 45 Sek.)
+    # 2. Warten bis der HTTP-Server wirklich antwortet
     print("Starte FastAPI-Server …")
-    for i in range(90):
-        if _server_ready(URL):
-            break
+    deadline = time.monotonic() + STARTUP_TIMEOUT_S
+    while not _server_ready(READY_URL):
         # Prüfen ob der Prozess abgestürzt ist
         if server_proc.poll() is not None:
-            print("Server-Prozess unerwartet beendet.")
+            print("Server-Prozess unerwartet beendet.", file=log, flush=True)
+            sys.exit(1)
+        if time.monotonic() > deadline:
+            print(f"Server antwortet nicht. Timeout nach {STARTUP_TIMEOUT_S} s.",
+                  file=log, flush=True)
+            server_proc.terminate()
             sys.exit(1)
         time.sleep(0.5)
-    else:
-        print("Server antwortet nicht. Timeout.")
-        server_proc.terminate()
-        sys.exit(1)
 
     time.sleep(1.0)
     print(f"Server bereit auf {URL}")
