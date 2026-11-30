@@ -31,7 +31,9 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from database import Base
-from snapshot_engine.models import AnalyseModus, AnalyseSnapshot, Datenmodus
+from snapshot_engine.models import (
+    AnalyseModus, AnalyseSnapshot, BackfillStatus, Datenmodus, SignalLiveQueue,
+)
 from snapshot_engine.snapshot_service import ist_snapshot_faellig
 
 JETZT = datetime(2026, 10, 4, 12, 0)
@@ -89,15 +91,79 @@ def test_nach_dem_kuerzesten_horizont_wieder_faellig(db):
     assert ist_snapshot_faellig(db, "AAPL", zeitpunkt=JETZT) is True
 
 
+def _gating(db, ticker: str, vor_tagen: int, richtung: str,
+            status: str = BackfillStatus.FERTIG) -> None:
+    """Legt einen Warteschlangen-Eintrag mit technischer Gating-Richtung an."""
+    db.add(SignalLiveQueue(ticker=ticker.upper(),
+                           eingereiht_am=JETZT - timedelta(days=vor_tagen),
+                           status=status, richtung_gating=richtung))
+    db.commit()
+
+
 def test_richtungswechsel_sticht_die_kadenz(db):
     """Ein gekipptes Signal ist ein echtes neues Ereignis und darf auch
     innerhalb der Sperrfrist erfasst werden."""
-    _snapshot(db, "AAPL", vor_tagen=2, datenmodus=Datenmodus.LIVE,
-              richtung="KAUF")
+    _snapshot(db, "AAPL", vor_tagen=2, datenmodus=Datenmodus.LIVE)
+    _gating(db, "AAPL", vor_tagen=2, richtung="KAUF")
     assert ist_snapshot_faellig(db, "AAPL", richtung_neu="VERKAUF",
                                 zeitpunkt=JETZT) is True
     assert ist_snapshot_faellig(db, "AAPL", richtung_neu="KAUF",
                                 zeitpunkt=JETZT) is False
+
+
+# ---------------------------------------------------------------------------
+# Der Richtungsvergleich — technisch gegen technisch (Audit 2026-11-16, L3)
+# ---------------------------------------------------------------------------
+
+def test_voller_score_weicht_ab_ohne_wechsel_nicht_faellig(db):
+    """Der L3-Fall: der Snapshot sagt (voller Score) NEUTRAL, das Gating
+    (technisch) sagte und sagt KAUF. Nichts hat sich geändert — vor der
+    Korrektur wurde der Ticker trotzdem jeden Tag neu eingereiht."""
+    _snapshot(db, "AAPL", vor_tagen=2, datenmodus=Datenmodus.LIVE,
+              richtung="NEUTRAL")
+    _gating(db, "AAPL", vor_tagen=2, richtung="KAUF")
+    assert ist_snapshot_faellig(db, "AAPL", richtung_neu="KAUF",
+                                zeitpunkt=JETZT) is False
+
+
+def test_ohne_vorheriges_gating_kein_richtungsausloeser(db):
+    """Kein Vergleichswert (Snapshot von der Analyse-Seite): kein Auslöser.
+    Der Rückfall auf den vollen Score brächte den L3-Fehler zurück."""
+    _snapshot(db, "AAPL", vor_tagen=2, datenmodus=Datenmodus.LIVE,
+              richtung="NEUTRAL")
+    assert ist_snapshot_faellig(db, "AAPL", richtung_neu="KAUF",
+                                zeitpunkt=JETZT) is False
+
+
+def test_nur_fertige_eintraege_zaehlen(db):
+    """Ein späterer, fehlgeschlagener Eintrag hat nichts erfasst und darf
+    nicht zum Vergleichswert werden."""
+    _snapshot(db, "AAPL", vor_tagen=3, datenmodus=Datenmodus.LIVE)
+    _gating(db, "AAPL", vor_tagen=3, richtung="KAUF")
+    _gating(db, "AAPL", vor_tagen=1, richtung="VERKAUF",
+            status=BackfillStatus.FEHLER)
+    assert ist_snapshot_faellig(db, "AAPL", richtung_neu="KAUF",
+                                zeitpunkt=JETZT) is False
+
+
+def test_der_juengste_fertige_eintrag_gilt(db):
+    _snapshot(db, "AAPL", vor_tagen=2, datenmodus=Datenmodus.LIVE)
+    _gating(db, "AAPL", vor_tagen=20, richtung="VERKAUF")
+    _gating(db, "AAPL", vor_tagen=2, richtung="KAUF")
+    assert ist_snapshot_faellig(db, "AAPL", richtung_neu="KAUF",
+                                zeitpunkt=JETZT) is False
+    assert ist_snapshot_faellig(db, "AAPL", richtung_neu="VERKAUF",
+                                zeitpunkt=JETZT) is True
+
+
+def test_richtungsausloeser_nur_fuer_live(db):
+    """Die Warteschlange gibt es nur für LIVE; gegen HISTORISCH verglichen
+    hieße das, zwei Messreihen still aneinanderzuketten."""
+    _snapshot(db, "AAPL", vor_tagen=2, datenmodus=Datenmodus.HISTORISCH)
+    _gating(db, "AAPL", vor_tagen=2, richtung="KAUF")
+    assert ist_snapshot_faellig(db, "AAPL", richtung_neu="VERKAUF",
+                                zeitpunkt=JETZT,
+                                datenmodus=Datenmodus.HISTORISCH) is False
 
 
 # ---------------------------------------------------------------------------

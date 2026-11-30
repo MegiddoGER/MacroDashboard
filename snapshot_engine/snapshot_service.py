@@ -495,7 +495,9 @@ def ist_snapshot_faellig(db: Session, ticker: str,
     Fällig ist ein Ticker, wenn in DIESEM Datenmodus:
       - noch kein Snapshot existiert,
       - der kürzeste Horizont seit dem letzten Snapshot abgelaufen ist, oder
-      - sich das Richtungssignal geändert hat (echtes neues Ereignis).
+      - sich das technische Richtungssignal gegenüber dem letzten erfassten
+        Gating geändert hat (echtes neues Ereignis; nur LIVE, siehe
+        `_letzte_gating_richtung`).
     """
     zeitpunkt = zeitpunkt or datetime.utcnow()
 
@@ -514,10 +516,36 @@ def ist_snapshot_faellig(db: Session, ticker: str,
     if letzter.snapshot_zeitpunkt + timedelta(days=_MIN_HORIZONT) <= zeitpunkt:
         return True
 
-    if richtung_neu and richtung_neu != letzter.richtungssignal:
-        return True
+    if richtung_neu and datenmodus == Datenmodus.LIVE:
+        vorher = _letzte_gating_richtung(db, ticker)
+        # Ohne Vergleichswert kein Richtungsauslöser — die Kadenz greift
+        # spätestens nach _MIN_HORIZONT Tagen ohnehin.
+        if vorher is not None and richtung_neu != vorher:
+            return True
 
     return False
+
+
+def _letzte_gating_richtung(db: Session, ticker: str) -> Optional[str]:
+    """Technisches Richtungssignal des letzten erfassten Gating-Laufs.
+
+    Vergleichswert für den Richtungswechsel — NICHT `richtungssignal` des
+    letzten Snapshots: das stammt aus dem vollen Score (mit fundamental und
+    sentiment), das Gating rechnet nur technisch. Die beiden weichen auf 40 %
+    der LIVE-Zeilen ab, der „Wechsel" feuerte dort ohne Wechsel und reihte
+    56 % der Folgepaare in weniger als sieben Tagen ein (Audit 2026-11-16, L3).
+
+    Nur FERTIGE Einträge: ein fehlgeschlagener hat keine Beobachtung erzeugt,
+    seine Richtung ist nie erfasst worden.
+    """
+    zeile = (
+        db.query(SignalLiveQueue.richtung_gating)
+        .filter(SignalLiveQueue.ticker == ticker.upper())
+        .filter(SignalLiveQueue.status == BackfillStatus.FERTIG)
+        .order_by(SignalLiveQueue.eingereiht_am.desc())
+        .first()
+    )
+    return zeile[0] if zeile else None
 
 
 # ---------------------------------------------------------------------------
