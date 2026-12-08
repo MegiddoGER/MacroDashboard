@@ -51,7 +51,10 @@ def calc_dcf_valuation(info: dict) -> dict | None:
     """
     try:
         fcf = info.get("freeCashflow")
-        shares = info.get("sharesOutstanding")
+        # FCF, Schulden und Cash gelten für das ganze Unternehmen, der Teiler
+        # muss es auch: `sharesOutstanding` zählt nur die gelistete Gattung
+        # (Alphabet 5,89 statt 12,29 Mrd. → Wert je Aktie 2,09× zu hoch).
+        shares = info.get("impliedSharesOutstanding") or info.get("sharesOutstanding")
         current_price = info.get("currentPrice") or info.get("regularMarketPrice")
         rev_growth = info.get("revenueGrowth", 0.0) or 0.0
         beta = info.get("beta", 1.0) or 1.0
