@@ -101,14 +101,14 @@ def calc_ev_dacf(info: dict) -> dict:
 
 def calc_telecom_metrics(info: dict) -> dict:
     ev_ebitda = _safe_float(info.get("enterpriseToEbitda"), 0.0)
-    dividend_yield = _safe_float(info.get("dividendYield"), 0.0)
+    dividend_yield = _safe_float(info.get("dividendYield"), 0.0)  # Yahoo: in Prozent
     
     return {
         "ev_ebitda": ev_ebitda,
         "dividend_yield": dividend_yield,
         "arpu": "N/A (Spezialdaten)",
         "churn_rate": "N/A (Spezialdaten)",
-        "is_cash_cow": ev_ebitda < 10 and dividend_yield > 0.04
+        "is_cash_cow": ev_ebitda < 10 and dividend_yield > 4.0
     }
 
 def calc_logistics_metrics(info: dict) -> dict:
@@ -134,14 +134,14 @@ def calc_hgb_proxy(info: dict) -> dict:
     }
 
 def calc_csvs(info: dict) -> dict:
-    dividend_yield = _safe_float(info.get("dividendYield"), 0.0)
+    dividend_yield = _safe_float(info.get("dividendYield"), 0.0)  # Yahoo: in Prozent
     price_to_book = _safe_float(info.get("priceToBook"), 0.0)
     
     return {
         "dividend_yield": dividend_yield,
         "price_to_book": price_to_book,
         "strategic_importance": "N/A (Manuelle Eingabe / Policy-Analyse)",
-        "is_undervalued_soe": dividend_yield > 0.05 and price_to_book > 0.0 and price_to_book < 1.0
+        "is_undervalued_soe": dividend_yield > 5.0 and price_to_book > 0.0 and price_to_book < 1.0
     }
 
 def calc_defense_metrics(info: dict) -> dict:

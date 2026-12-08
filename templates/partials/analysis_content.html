@@ -29,7 +29,7 @@
 </div>
 <div class="grid-4" style="gap:12px;margin-bottom:var(--gap);">
   <div class="metric-card"><div class="metric-label">KGV (P/E)</div><div class="metric-value">{{ "%.1f"|format(stats.pe_ratio) if stats.pe_ratio else "—" }}</div></div>
-  <div class="metric-card"><div class="metric-label">Dividendenrendite</div><div class="metric-value">{{ "%.2f %%"|format(stats.dividend_yield*100) if stats.dividend_yield else "—" }}</div></div>
+  <div class="metric-card"><div class="metric-label">Dividendenrendite</div><div class="metric-value">{{ "%.2f %%"|format(stats.dividend_yield) if stats.dividend_yield else "—" }}</div></div>
   <div class="metric-card"><div class="metric-label">ATR (14)</div><div class="metric-value">{{ "%.2f"|format(atr_val) if atr_val else "—" }}</div></div>
   <div class="metric-card"><div class="metric-label">Marktkapitalisierung</div><div class="metric-value">{{ fmt_big(stats.market_cap) if stats.market_cap else "—" }}</div></div>
 </div>
@@ -842,7 +842,7 @@ function filterCongress(type, btn) {
 {% elif sc == "telekom" %}
 <div class="grid-3" style="gap:12px;margin-bottom:12px;">
   <div class="metric-card"><div class="metric-label">EV/EBITDA</div><div class="metric-value">{{ "%.1f"|format(qr.ev_ebitda) }}</div></div>
-  <div class="metric-card"><div class="metric-label">Dividendenrendite</div><div class="metric-value">{{ "%.1f %%"|format(qr.dividend_yield * 100) }}</div></div>
+  <div class="metric-card"><div class="metric-label">Dividendenrendite</div><div class="metric-value">{{ "%.1f %%"|format(qr.dividend_yield) }}</div></div>
   <div class="metric-card"><div class="metric-label">Cash Cow?</div><div class="metric-value">{{ "Ja" if qr.is_cash_cow else "Nein" }}</div></div>
 </div>
 
@@ -882,7 +882,7 @@ function filterCongress(type, btn) {
 
 {% elif sc == "csvs" %}
 <div class="grid-3" style="gap:12px;margin-bottom:12px;">
-  <div class="metric-card"><div class="metric-label">Dividendenrendite</div><div class="metric-value">{{ "%.1f %%"|format(qr.dividend_yield * 100) }}</div></div>
+  <div class="metric-card"><div class="metric-label">Dividendenrendite</div><div class="metric-value">{{ "%.1f %%"|format(qr.dividend_yield) }}</div></div>
   <div class="metric-card"><div class="metric-label">Price/Book</div><div class="metric-value">{{ "%.1f"|format(qr.price_to_book) }}</div></div>
   <div class="metric-card"><div class="metric-label">Unterbewertet?</div><div class="metric-value">{{ "Ja" if qr.is_undervalued_soe else "Nein" }}</div></div>
 </div>

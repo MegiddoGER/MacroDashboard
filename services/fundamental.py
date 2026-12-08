@@ -339,7 +339,7 @@ def get_sector_peers(ticker: str, sector: str, industry: str, max_peers: int = 5
                     "EV/EBITDA": round(pinfo.get("enterpriseToEbitda", 0) or 0, 1),
                     "Marge (%)": round((pinfo.get("profitMargins", 0) or 0) * 100, 1),
                     "Wachstum (%)": round((pinfo.get("revenueGrowth", 0) or 0) * 100, 1),
-                    "Div. Rendite (%)": round((pinfo.get("dividendYield", 0) or 0) * 100, 2),
+                    "Div. Rendite (%)": round(pinfo.get("dividendYield", 0) or 0, 2),
                 })
             except Exception:
                 continue
@@ -363,14 +363,16 @@ def calc_dividend_analysis(ticker: str) -> dict | None:
         dividends = tk.dividends
         info = tk.info or {}
 
-        current_yield = info.get("dividendYield", 0) or 0
-        payout_ratio = info.get("payoutRatio", 0) or 0
+        # Yahoo liefert die Rendite in Prozent (KO 2.2), die Ausschüttungsquote
+        # als Bruchteil (KO 0.62, Realty Income 2.22) — geprüft am 2026-12-08.
+        current_yield = round(info.get("dividendYield", 0) or 0, 2)
+        payout_ratio = round((info.get("payoutRatio", 0) or 0) * 100, 1)
 
         if dividends is None or dividends.empty:
             return {
                 "has_dividends": False,
-                "current_yield": round(current_yield * 100, 2) if current_yield < 1 else round(current_yield, 2),
-                "payout_ratio": round(payout_ratio * 100, 1) if payout_ratio < 1 else round(payout_ratio, 1),
+                "current_yield": current_yield,
+                "payout_ratio": payout_ratio,
                 "annual_dividends": [],
                 "growth_rate": None,
                 "streak": 0,
@@ -379,12 +381,18 @@ def calc_dividend_analysis(ticker: str) -> dict | None:
         annual = dividends.groupby(dividends.index.year).sum()
         annual_records = [{"year": int(yr), "amount": round(float(val), 4)} for yr, val in annual.items()]
 
+        # Nur abgeschlossene Kalenderjahre: das laufende Jahr ist bis zur
+        # letzten Zahlung kleiner als das Vorjahr und bräche jede Serie. Jahre
+        # ohne Dividende zählen als 0 und beenden die Serie, statt zu fehlen.
+        voll = annual.reindex(
+            range(int(annual.index[0]), pd.Timestamp.now().year), fill_value=0.0)
+
         streak = 0
-        values = list(annual.values)
-        if len(values) >= 2 and values[-1] >= values[-2]:
+        values = list(voll.values)
+        if len(values) >= 2 and values[-1] >= values[-2] > 0:
             streak = 1  # Start at 1 year (the first year of the comparison)
             for i in range(len(values) - 1, 0, -1):
-                if values[i] >= values[i - 1]:
+                if values[i] >= values[i - 1] > 0:
                     streak += 1
                 else:
                     break
@@ -396,8 +404,8 @@ def calc_dividend_analysis(ticker: str) -> dict | None:
 
         return {
             "has_dividends": True,
-            "current_yield": round(current_yield * 100, 2) if current_yield < 1 else round(current_yield, 2),
-            "payout_ratio": round(payout_ratio * 100, 1) if payout_ratio < 1 else round(payout_ratio, 1),
+            "current_yield": current_yield,
+            "payout_ratio": payout_ratio,
             "annual_dividends": annual_records,
             "growth_rate": round(growth_rate, 1) if growth_rate else None,
             "streak": streak,
