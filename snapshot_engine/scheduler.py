@@ -197,6 +197,11 @@ def scheduler_starten():
             id="signal_gating_nachholen",
             name="Gating nachholen",
             replace_existing=True,
+            # Der kalte Erstaufruf der Startseite blockiert die Event-Loop
+            # ~30 s; mit der 1-s-Vorgabe ging der Nachholtermin verloren
+            # (2026-12-08). Wie beim Cron: bis Mitternacht, nicht darüber.
+            misfire_grace_time=(24 * 3600 - jetzt.hour * 3600
+                                - jetzt.minute * 60 - jetzt.second),
         )
         logger.info("Gating für %s noch nicht gelaufen — wird nachgeholt.",
                     jetzt.date())

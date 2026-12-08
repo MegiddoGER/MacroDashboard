@@ -19,6 +19,7 @@ rewritten to cancel it out.
 | Task | Use |
 |---|---|
 | Start a fresh session — find out where the work actually stands | agent **`state-auditor`** |
+| Check whether the daily runs worked (runs headless at login via task "MacroDashboard Tagesrecap") | agent **`daily-recap`** + skill **`daily-recap`** |
 | Finish any Python change — know it actually works | skill **`ship-check`** |
 | Add error handling, or replace `print()` with logging | skill **`observability`** |
 | Write tests for a calculation engine | skill **`quant-testing`** |

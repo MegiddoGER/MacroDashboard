@@ -119,3 +119,6 @@ Thumbs.db
 # Build systems
 # ==============================
 __pypackages__/
+
+# Tagesrecap-Berichte des daily-recap-Agenten
+data/recap/
