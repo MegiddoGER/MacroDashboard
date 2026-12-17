@@ -122,3 +122,6 @@ __pypackages__/
 
 # Tagesrecap-Berichte des daily-recap-Agenten
 data/recap/
+
+# Gemerkte Startauswahl des Launchers (pro Rechner)
+data/launcher.json

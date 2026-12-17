@@ -1,28 +1,38 @@
 """
-launcher.py — Startet Stocks OS als natives Desktop-Fenster mit Tray Icon.
+launcher.py — Startet Stocks OS mit Startauswahl und Tray Icon.
 
-Nutzt Microsoft Edge (oder Chrome) im App-Modus, sodass das Dashboard
-wie eine native Desktop-Anwendung aussieht (ohne Adressleiste, Tabs etc.).
-Das Programm nistet sich im Windows System Tray ein und lässt sich von dort öffnen/beenden.
+Ablauf: der Server startet SOFORT, und parallel fragt ein Auswahlfenster
+(launcher_fenster.py), wie das Dashboard geöffnet werden soll:
+  - Desktop-App: Edge/Chrome im App-Modus, ohne Adressleiste und Tabs;
+  - Browser: als Tab im Standardbrowser.
+Die Auswahl hält den Server nie auf — die Autostart-Aufgabe ist dafür da,
+dass der tägliche LIVE-Snapshot läuft, auch wenn niemand das Fenster
+anklickt. Wer „Auswahl merken" setzt, wird nicht mehr gefragt; im Tray lässt
+sich das wieder einschalten.
+
+Läuft bereits eine Instanz, startet kein zweiter Server (der Port wäre
+belegt): es wird nur gefragt bzw. direkt geöffnet und dann beendet.
 
 Verwendung:  py launcher.py
 """
 
+import json
+import os
+import queue
 import subprocess
 import sys
-import time
-import os
-import shutil
-import tempfile
-import urllib.request
-import urllib.error
 import threading
+import time
+import urllib.error
+import urllib.request
 
 import pystray
 from pystray import MenuItem as item
 from PIL import Image, ImageDraw
 
 import config  # lädt .env
+from launcher_fenster import StartFenster
+from services import ansicht
 
 # ---------------------------------------------------------------------------
 # Konfiguration
@@ -38,8 +48,10 @@ URL = f"http://{_URL_HOST}:{PORT}"
 # Leere, der Autostart brach mit Exit 1 ab.
 READY_URL = f"{URL}/static/css/tokens.css"
 STARTUP_TIMEOUT_S = 180
-LOG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "launcher.log")
-WINDOW_SIZE = "1400,900"
+PROJEKT = os.path.dirname(os.path.abspath(__file__))
+LOG_PATH = os.path.join(PROJEKT, "data", "launcher.log")
+PREFS_PATH = os.path.join(PROJEKT, "data", "launcher.json")
+MODI = ("app", "browser")
 
 
 def _server_ready(url: str, timeout: float = 1.0) -> bool:
@@ -51,30 +63,36 @@ def _server_ready(url: str, timeout: float = 1.0) -> bool:
         return False
 
 
-def _find_browser() -> str | None:
-    """Sucht nach Edge oder Chrome auf dem System."""
-    candidates = [
-        os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"),
-        os.path.expandvars(r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"),
-        os.path.expandvars(r"%ProgramFiles%\Google\Chrome\Application\chrome.exe"),
-        os.path.expandvars(r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"),
-        os.path.expandvars(r"%LocalAppData%\Google\Chrome\Application\chrome.exe"),
-    ]
-    for path in candidates:
-        if os.path.isfile(path):
-            return path
-    for name in ("msedge", "chrome", "google-chrome"):
-        found = shutil.which(name)
-        if found:
-            return found
-    return None
+# ---------------------------------------------------------------------------
+# Gemerkte Auswahl (data/launcher.json, nicht versioniert)
+# ---------------------------------------------------------------------------
+def lade_praeferenzen() -> dict:
+    """{"modus": zuletzt gewählter Modus, "fragen": Auswahlfenster beim Start}."""
+    try:
+        with open(PREFS_PATH, encoding="utf-8") as f:
+            p = json.load(f)
+    except (OSError, ValueError):
+        p = {}
+    return {"modus": p.get("modus") if p.get("modus") in MODI else "app",
+            "fragen": bool(p.get("fragen", True))}
 
+
+def speichere_praeferenzen(p: dict) -> None:
+    try:
+        with open(PREFS_PATH, "w", encoding="utf-8") as f:
+            json.dump(p, f, indent=2)
+    except OSError:
+        pass   # nicht merken können ist kein Grund, den Start zu stören
+
+
+# ---------------------------------------------------------------------------
+# Tray-Symbol
+# ---------------------------------------------------------------------------
 def create_icon_image():
     """Tray-Icon: dasselbe Symbol wie Favicon/Fenster (static/img/icon-64.png).
     Fehlt die Datei, ein schlichtes Ersatzsymbol in denselben Farben."""
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "img", "icon-64.png")
     try:
-        return Image.open(path)
+        return Image.open(os.path.join(PROJEKT, "static", "img", "icon-64.png"))
     except OSError:
         image = Image.new('RGB', (64, 64), color=(11, 20, 36))
         ImageDraw.Draw(image).line([(14, 44), (26, 31), (36, 38), (50, 20)],
@@ -82,124 +100,203 @@ def create_icon_image():
         return image
 
 
-browser_procs: list[subprocess.Popen] = []
-
-def open_browser():
-    """Öffnet das native Browser-Fenster und speichert den Prozess für späteres Aufräumen."""
-    browser = _find_browser()
-    if not browser:
-        print(f" Kein Edge/Chrome gefunden. Öffne manuell: {URL}")
-        return
-
-    user_data_dir = os.path.join(tempfile.gettempdir(), "macro_dashboard_browser")
-    os.makedirs(user_data_dir, exist_ok=True)
-
-    print(f"  Öffne natives Fenster mit: {os.path.basename(browser)}")
-    proc = subprocess.Popen([
-        browser,
-        f"--app={URL}",
-        f"--window-size={WINDOW_SIZE}",
-        f"--user-data-dir={user_data_dir}",
-        "--disable-extensions",
-        "--disable-infobars",
-        "--disable-features=TranslateUI",
-        # Windows-„Animationseffekte" aus => Edge meldet prefers-reduced-motion
-        # und die App schaltet jede Bewegung auf 1 ms. Für das App-Fenster
-        # ausdrücklich gewünscht anders; gilt nur für diesen Browserprozess.
-        "--force-prefers-no-reduced-motion",
-        "--no-first-run",
-        "--no-default-browser-check",
-    ])
-    browser_procs.append(proc)
+def oeffnen(modus: str) -> None:
+    ansicht.oeffnen(modus, URL)
 
 
-def main():
-    # 1. FastAPI/Uvicorn-Server im Hintergrund starten. Ausgabe ins Log statt
-    #    DEVNULL — unter pyw (Autostart) gibt es keine Konsole, ein Absturz
-    #    wäre sonst spurlos.
-    log = open(LOG_PATH, "w", encoding="utf-8")
-    server_proc = subprocess.Popen(
-        [
-            sys.executable, "-m", "uvicorn", "main:app",
-            "--host", HOST,
-            "--port", str(PORT),
-            "--timeout-keep-alive", "120",
-        ],
-        stdout=log,
-        stderr=subprocess.STDOUT,
-        cwd=os.path.dirname(os.path.abspath(__file__)),
+# ---------------------------------------------------------------------------
+# Server
+# ---------------------------------------------------------------------------
+def starte_server(log) -> subprocess.Popen:
+    """Ausgabe ins Log statt DEVNULL — unter pyw (Autostart) gibt es keine
+    Konsole, ein Absturz wäre sonst spurlos."""
+    return subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "main:app",
+         "--host", HOST, "--port", str(PORT), "--timeout-keep-alive", "120"],
+        stdout=log, stderr=subprocess.STDOUT, cwd=PROJEKT,
     )
 
-    # 2. Warten bis der HTTP-Server wirklich antwortet
-    print("Starte FastAPI-Server …")
+
+def warte_auf_server(proc: subprocess.Popen, ereignisse: queue.Queue) -> None:
+    """Läuft im eigenen Thread; meldet ("bereit",) oder ("fehler", text)."""
     deadline = time.monotonic() + STARTUP_TIMEOUT_S
     while not _server_ready(READY_URL):
-        # Prüfen ob der Prozess abgestürzt ist
-        if server_proc.poll() is not None:
-            print("Server-Prozess unerwartet beendet.", file=log, flush=True)
-            sys.exit(1)
+        if proc.poll() is not None:
+            ereignisse.put(("fehler", "Server-Prozess unerwartet beendet."))
+            return
         if time.monotonic() > deadline:
-            print(f"Server antwortet nicht. Timeout nach {STARTUP_TIMEOUT_S} s.",
-                  file=log, flush=True)
-            server_proc.terminate()
-            sys.exit(1)
+            ereignisse.put(("fehler", f"Server antwortet nicht. Timeout nach {STARTUP_TIMEOUT_S} s."))
+            return
         time.sleep(0.5)
+    ereignisse.put(("bereit",))
 
-    time.sleep(1.0)
-    print(f"Server bereit auf {URL}")
 
-    # 3. Direkt das Browserfenster öffen
-    open_browser()
+# ---------------------------------------------------------------------------
+# Steuerung
+# ---------------------------------------------------------------------------
+class Launcher:
+    """Verbindet Server, Startfenster und Tray. Tk und pystray laufen in
+    verschiedenen Threads; alles, was den Zustand ändert, geht deshalb als
+    Ereignis durch eine Queue, die der Tk-Thread abarbeitet."""
 
-    # 4. System Tray Icon Setup
-    def on_open_clicked(icon, item):
-        open_browser()
+    def __init__(self, fremder_server: bool):
+        self.prefs = lade_praeferenzen()
+        self.ereignisse: queue.Queue = queue.Queue()
+        self.fremd = fremder_server          # eine andere Instanz besitzt den Server
+        self.bereit = fremder_server
+        self.ausstehend: str | None = None   # gewählt, wartet auf den Server
+        self.exitcode = 0
+        self.hinweis_gezeigt = False
+        self.log = None
+        self.server: subprocess.Popen | None = None
+        self.tray: pystray.Icon | None = None
+        self.fenster = StartFenster(
+            vorwahl=self.prefs["modus"], adresse=f"{_URL_HOST}:{PORT}",
+            on_wahl=self.wahl, on_hintergrund=self.in_den_hintergrund)
 
-    def on_quit_clicked(icon, item):
-        icon.stop()
+    def run(self) -> int:
+        if self.fremd:
+            self.fenster.setze_status("bereit", f"Läuft bereits · {_URL_HOST}:{PORT}")
+        else:
+            self.log = open(LOG_PATH, "w", encoding="utf-8")
+            self.server = starte_server(self.log)
+            threading.Thread(target=warte_auf_server, args=(self.server, self.ereignisse),
+                             daemon=True).start()
+            self.tray = self._tray()
+            self.tray.run_detached()
 
-    menu = pystray.Menu(
-        item('Stocks OS öffnen', on_open_clicked, default=True),
-        item('Beenden', on_quit_clicked)
-    )
+        if self.prefs["fragen"]:
+            self.fenster.zeigen()
+        else:
+            self.ausstehend = self.prefs["modus"]
 
-    icon = pystray.Icon("StocksOS", create_icon_image(), "Stocks OS", menu)
+        self.fenster.root.after(100, self._pumpe)
+        self.fenster.root.mainloop()
+        self._aufraeumen()
+        return self.exitcode
 
-    # 5. Monitor Thread: Überwacht ob der Server stirbt
-    def monitor_process():
-        while True:
-            if server_proc.poll() is not None:
-                icon.stop()
-                break
-            time.sleep(1)
+    # --- Rückrufe aus dem Fenster (Tk-Thread) ---------------------------
+    def wahl(self, modus: str, merken: bool) -> None:
+        self.prefs["modus"] = modus
+        if merken:
+            self.prefs["fragen"] = False
+        speichere_praeferenzen(self.prefs)
+        self._oeffnen_sobald_bereit(modus)
 
-    threading.Thread(target=monitor_process, daemon=True).start()
+    def in_den_hintergrund(self) -> None:
+        if self.fremd:
+            self.fenster.root.quit()
+            return
+        self.fenster.verbergen()
+        if not self.hinweis_gezeigt and self.tray:
+            self.hinweis_gezeigt = True
+            self.tray.notify("Läuft im Hintergrund weiter — über das Tray-Symbol erreichbar.",
+                             "Stocks OS")
 
-    # 6. Starte Icon (Blockiert den Main-Thread bis icon.stop() gerufen wird)
-    print(" System Tray Icon aktiv.")
-    try:
-        icon.run()
-    except Exception as e:
-        print(f"Error in icon.run(): {e}")
+    # --- Ablauf -----------------------------------------------------------
+    def _oeffnen_sobald_bereit(self, modus: str) -> None:
+        if self.bereit:
+            oeffnen(modus)
+            self.fenster.markiere(None)
+            if self.fremd:
+                self.fenster.root.quit()
+            else:
+                self.fenster.verbergen()
+        else:
+            self.ausstehend = modus
+            self.fenster.markiere(modus)
+            ziel = "als Desktop-App" if modus == "app" else "im Browser"
+            self.fenster.setze_status("startet", f"Öffnet {ziel}, sobald der Server bereit ist …")
 
-    # 7. Aufräumen nachdem icon.stop() gerufen wurde
-    print(" Beende Server …")
-    if server_proc.poll() is None:
-        server_proc.terminate()
+    def _pumpe(self) -> None:
+        """Arbeitet die Ereignisse ab und wacht über den Serverprozess."""
         try:
-            server_proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            server_proc.kill()
-            
-    # Browser-Fenster schließen
-    for bproc in browser_procs:
-        try:
-            if bproc.poll() is None:
-                bproc.kill()
-        except:
+            while True:
+                art, *daten = self.ereignisse.get_nowait()
+                if art == "bereit":
+                    self.bereit = True
+                    self.fenster.setze_status("bereit", f"Bereit · {_URL_HOST}:{PORT}")
+                    if self.ausstehend:
+                        modus, self.ausstehend = self.ausstehend, None
+                        self._oeffnen_sobald_bereit(modus)
+                elif art == "fehler":
+                    self._fehler(daten[0])
+                    return
+                elif art == "oeffnen":
+                    self._oeffnen_sobald_bereit(daten[0] or self.prefs["modus"])
+                elif art == "auswahl":
+                    self.fenster.zeigen()
+                elif art == "fragen":
+                    self.prefs["fragen"] = not self.prefs["fragen"]
+                    speichere_praeferenzen(self.prefs)
+                    if self.tray:
+                        self.tray.update_menu()
+                elif art == "beenden":
+                    self.fenster.root.quit()
+                    return
+        except queue.Empty:
             pass
 
-    print("Fertig.")
+        if self.bereit and self.server is not None and self.server.poll() is not None:
+            if self.server.returncode == 0:
+                # „System Beenden" (/api/shutdown, os._exit(0)): gewollt. Exit 0,
+                # damit die Autostart-Aufgabe NICHT neu startet.
+                if self.log:
+                    print("Server regulär beendet.", file=self.log, flush=True)
+                self.fenster.root.quit()
+            else:
+                self._fehler(f"Server-Prozess wurde beendet (Code {self.server.returncode}).")
+            return
+        self.fenster.root.after(100, self._pumpe)
+
+    def _fehler(self, text: str) -> None:
+        """Sichtbar melden, dann mit Exit 1 enden — die Autostart-Aufgabe
+        startet bei einem Fehlschlag neu (RestartCount 3)."""
+        if self.log:
+            print(text, file=self.log, flush=True)
+        self.exitcode = 1
+        self.fenster.markiere(None)
+        self.fenster.setze_status("fehler", f"{text}  Details: data/launcher.log")
+        self.fenster.zeigen()
+        self.fenster.root.after(8000, self.fenster.root.quit)
+
+    def _tray(self) -> pystray.Icon:
+        senden = self.ereignisse.put
+        menu = pystray.Menu(
+            # Unsichtbarer Standard-Eintrag: Doppelklick öffnet den zuletzt gewählten Modus
+            item("Öffnen", lambda: senden(("oeffnen", None)), default=True, visible=False),
+            item("Als Desktop-App öffnen", lambda: senden(("oeffnen", "app"))),
+            item("Im Browser öffnen", lambda: senden(("oeffnen", "browser"))),
+            pystray.Menu.SEPARATOR,
+            item("Startauswahl anzeigen …", lambda: senden(("auswahl",))),
+            item("Beim Start fragen", lambda: senden(("fragen",)),
+                 checked=lambda _: self.prefs["fragen"]),
+            pystray.Menu.SEPARATOR,
+            item("Beenden", lambda: senden(("beenden",))),
+        )
+        return pystray.Icon("StocksOS", create_icon_image(), "Stocks OS", menu)
+
+    def _aufraeumen(self) -> None:
+        if self.tray:
+            self.tray.stop()
+        if self.server is not None and self.server.poll() is None:
+            self.server.terminate()
+            try:
+                self.server.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.server.kill()
+        if not self.fremd:   # App-Fenster gehören zum eigenen Server
+            ansicht.schliesse_app_fenster()
+        self.fenster.root.destroy()
+
+
+def main() -> None:
+    fremd = _server_ready(READY_URL)
+    prefs = lade_praeferenzen()
+    if fremd and not prefs["fragen"]:
+        oeffnen(prefs["modus"])   # zweiter Start: nur öffnen
+        return
+    sys.exit(Launcher(fremd).run())
 
 
 if __name__ == "__main__":

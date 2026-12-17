@@ -121,6 +121,18 @@
             </div>
         </div>
 
+        <!-- ── Ansicht wechseln: Desktop-App ⇄ Browser ──
+             Nur auf dem Rechner des Servers sinnvoll; Beschriftung setzt das
+             Skript in base.html, sobald es die aktuelle Ansicht kennt. -->
+        {% if request.client and request.client.host in ('127.0.0.1', '::1', 'localhost') %}
+        <div class="topnav-item">
+            <button type="button" class="topnav-trigger" id="ansicht-wechsel" style="display:none">
+                <span aria-hidden="true">⇄</span>
+                <span class="ansicht-label"></span>
+            </button>
+        </div>
+        {% endif %}
+
         <!-- ── System-Menü ── -->
         <div class="topnav-item topnav-system">
             <button type="button" class="topnav-trigger topnav-trigger-icon"

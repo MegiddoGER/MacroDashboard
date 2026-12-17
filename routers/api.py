@@ -147,5 +147,6 @@ async def cache_clear():
 
 @router.post("/shutdown")
 async def shutdown():
-    """Beendet den Server."""
+    """Beendet den Server. Exit-Code 0 ist Vertrag: launcher.py liest daran ab,
+    dass das Ende gewollt war, und beendet sich ohne Fehler und Neustart."""
     os._exit(0)

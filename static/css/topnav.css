@@ -433,3 +433,19 @@
     .topnav-cat { display: none; }
     .topnav-burger { display: flex; }
 }
+
+/* Ersatzansicht eines Browser-Tabs nach dem Wechsel in die Desktop-App
+   (base.html, Abschnitt „Ansicht"), falls der Tab sich nicht schließen darf */
+.ansicht-hinweis {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    color: var(--text-dim);
+}
+.ansicht-hinweis strong {
+    color: var(--text);
+    font-size: var(--fs-lg);
+}

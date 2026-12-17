@@ -129,6 +129,41 @@
             setTimeout(() => toast.remove(), 4000);
         }
 
+        // ── Ansicht: Desktop-App ⇄ Browser ──
+        // Das App-Fenster (Edge/Chrome --app) meldet display-mode: standalone,
+        // ein Browser-Tab nicht. Gewechselt wird auf dieselbe Seite.
+        (function() {
+            const btn = document.getElementById('ansicht-wechsel');
+            const istApp = matchMedia('(display-mode: standalone)').matches;
+            document.documentElement.dataset.ansicht = istApp ? 'app' : 'browser';
+            if (!btn) return;
+            const ziel = istApp ? 'browser' : 'app';
+            btn.querySelector('.ansicht-label').textContent = istApp ? 'Im Browser öffnen' : 'Als App öffnen';
+            btn.title = (istApp ? 'Läuft gerade als Desktop-App' : 'Läuft gerade im Browser')
+                      + ' — wechselt und schließt diese Ansicht';
+            btn.style.display = '';
+            btn.addEventListener('click', async function() {
+                btn.disabled = true;
+                const body = new URLSearchParams({ ziel: ziel, pfad: location.pathname + location.search });
+                try {
+                    const r = await fetch('/ansicht/wechseln', { method: 'POST', body: body });
+                    if (!r.ok) throw new Error(r.status);
+                } catch (e) {
+                    btn.disabled = false;
+                    showToast('Wechsel fehlgeschlagen.', 'error');
+                    return;
+                }
+                if (istApp) return;   // das App-Fenster schließt der Server
+                // Ein Tab, den kein Skript geöffnet hat, darf sich meist nicht
+                // selbst schließen — dann wenigstens klar sagen, wo es weitergeht.
+                window.close();
+                setTimeout(function() {
+                    document.body.innerHTML = '<div class="ansicht-hinweis"><strong>Läuft jetzt als Desktop-App.</strong>'
+                        + '<span>Diesen Tab kannst du schließen.</span></div>';
+                }, 300);
+            });
+        })();
+
         // ── Plotly Dark Theme Defaults ──
         window.PLOTLY_LAYOUT = {
             template: 'plotly_dark',
