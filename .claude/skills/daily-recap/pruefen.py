@@ -18,6 +18,9 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 
 import config  # noqa: E402  (lädt .env)
+from snapshot_engine.snapshot_service import (  # noqa: E402
+    MAX_OUTCOME_VERSUCHE, _bewertbar_ab,
+)
 
 BERLIN = ZoneInfo("Europe/Berlin")
 TAGE_RUECKBLICK = 14
@@ -54,7 +57,7 @@ def main() -> None:
     marker = q("SELECT value FROM settings WHERE key = 'gating_letzter_lauf'")
     letzter_lauf = date.fromisoformat(marker[0][0]) if marker and marker[0][0] else None
 
-    # LIVE-Snapshots je Kalendertag; ein Tag ohne Zeile ist verloren
+    # LIVE-Snapshots je Kalendertag
     seit = heute - timedelta(days=TAGE_RUECKBLICK)
     je_tag = dict(q(
         "SELECT date(snapshot_zeitpunkt), count(*) FROM analyse_snapshots "
@@ -76,6 +79,16 @@ def main() -> None:
     else:
         aufholung_lebt = bool(letzter_job and letzter_job["status"] == "LAEUFT")
 
+    # Überfällig ist erst, was der Drain-Job schon bewerten könnte: Fälligkeiten
+    # vom Wochenende warten regulär auf den Montagsschluss (2026-12-14: 1.325
+    # gemeldet, kein Fehler).
+    utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    ueberfaellig = sum(
+        _bewertbar_ab(datetime.fromisoformat(f)) <= utc for (f,) in q(
+            "SELECT faellig_am FROM analyse_snapshot_outcomes "
+            "WHERE ausgewertet = 0 AND versuche < ? AND faellig_am < ?",
+            MAX_OUTCOME_VERSUCHE, utc.isoformat(" ")))
+
     ergebnis = {
         "jetzt_berlin": jetzt.isoformat(timespec="minutes"),
         "app_erreichbar": _app_erreichbar(),
@@ -94,11 +107,18 @@ def main() -> None:
         "outcomes_geparkt": dict(q(
             "SELECT s.datenmodus, count(*) FROM analyse_snapshot_outcomes o "
             "JOIN analyse_snapshots s ON s.id = o.snapshot_id "
-            "WHERE o.ausgewertet = 0 AND o.versuche >= 5 GROUP BY 1")),
-        "outcomes_faellig_offen": q(
-            "SELECT count(*) FROM analyse_snapshot_outcomes "
-            "WHERE ausgewertet = 0 AND faellig_am < ?",
-            (jetzt - timedelta(days=1)).strftime("%Y-%m-%d"))[0][0],
+            "WHERE o.ausgewertet = 0 AND o.versuche >= ? GROUP BY 1",
+            MAX_OUTCOME_VERSUCHE)),
+        # Geparkt, obwohl der Ticker nach der Fälligkeit noch Kurse hatte: ein
+        # echter Ausfall. Der Rest sind beendete Kursreihen (Übernahme, Delisting).
+        "outcomes_geparkt_trotz_kurs": [t for (t,) in q(
+            "SELECT DISTINCT s.ticker FROM analyse_snapshot_outcomes o "
+            "JOIN analyse_snapshots s ON s.id = o.snapshot_id "
+            "WHERE o.ausgewertet = 0 AND o.versuche >= ? AND EXISTS ("
+            "  SELECT 1 FROM analyse_snapshots x WHERE x.ticker = s.ticker "
+            "  AND x.snapshot_zeitpunkt > o.faellig_am)",
+            MAX_OUTCOME_VERSUCHE)],
+        "outcomes_ueberfaellig": ueberfaellig,
         "historisch_letzter_stichtag": q(
             "SELECT max(snapshot_zeitpunkt) FROM analyse_snapshots "
             "WHERE datenmodus = 'HISTORISCH'")[0][0],

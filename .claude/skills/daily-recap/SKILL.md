@@ -24,15 +24,16 @@ what it returns.
 |---|---|---|
 | `app_erreichbar` | App answers on `/static/css/tokens.css` | `true` — if `false`, stop after the report: nothing can be repaired |
 | `gating_heute_faellig` | Past `laufzeit` (Berlin) and the `gating_letzter_lauf` marker is before today | `false` |
-| `live_fehlende_tage` | Calendar days in the last 14 with zero LIVE snapshots | empty; LIVE runs every calendar day, weekends included |
+| `live_fehlende_tage` | Calendar days in the last 14 with zero LIVE snapshots | empty; LIVE runs every calendar day, weekends included. A single missed evening costs almost nothing: tickers still due are queued by the next run (checked 2026-12-18 for 11-29, 12-06, 12-09). Name it, but use `ACHTUNG` only for two or more days in a row. The count per day varies with the cadence; a low one (65 on 12-13) is not a fault |
 | `queue_offen` / `queue_fehler_haeufigste` | Live queue entries not done | `AUSSTEHEND` drains every 3 min. `FEHLER` matters only if `max(eingereiht_am)` is recent — 116 rows from 2026-08-30 (NOT NULL on `kurs_bei_snapshot`) are a known old leftover |
-| `outcomes_geparkt` | `ausgewertet = 0 AND versuche >= 5` — given up | flat or falling. A **rising** count means audit fix L1 does not hold — report it, do not reset it |
-| `outcomes_faellig_offen` | Due more than a day ago, not evaluated | small (tens); thousands means the drain job is not running |
+| `outcomes_geparkt` | Given up after 5 attempts | any value. It rises slowly whenever a company is taken over or delisted, because its prices end before the due date. Not a fault |
+| `outcomes_geparkt_trotz_kurs` | Tickers with parked outcomes although the ticker was still captured after the due date | empty. Any entry means audit fix L1 does not hold — report it, do not reset it |
+| `outcomes_ueberfaellig` | Unevaluated although the bar that scores them has closed (weekend due dates wait for Monday's close) | small (tens); hundreds that do not shrink while the app runs mean the drain job is not working |
 | `aufholung_lebt` | Last backfill job FINISHED ≤ 9 days ago, or one is running | `true` |
 | `historisch_letzter_stichtag` | Newest HISTORISCH snapshot | within ~10 days of today |
 | `launcher_log` | Error lines from `data/launcher.log` | empty. `"Gating nachholen … was missed by"` means the catch-up job was dropped |
 
-To see the trend for `outcomes_geparkt`, read the previous reports in `data/recap/`.
+To see the trend for `outcomes_ueberfaellig`, read the previous reports in `data/recap/`.
 
 ## 3. Repair — exactly one thing is allowed
 
@@ -55,7 +56,7 @@ Confirm instead that the response says `Lauf abgeschlossen` and how many tickers
 - **Never recreate a missed LIVE day.** A LIVE snapshot is worth something because it
   captured fundamentals, analyst data and news *as known that evening*; Yahoo serves only
   today's values for those. Rebuilt rows would be look-ahead in the one dataset that cannot
-  be reproduced (CONTEXT §0c). Missed LIVE days are reported as lost.
+  be reproduced (CONTEXT §0c). Missed LIVE days are reported as missed, not rebuilt.
 - **The price-based part of missed days is already recovered** by the weekly historical
   replay (`backfill_service.aufholung_pruefen`, run from the drain job): look-ahead-free,
   labelled HISTORISCH. Your job is to confirm it is alive (`aufholung_lebt`), not to run it.
@@ -76,9 +77,10 @@ Write `data/recap/<YYYY-MM-DD>.md` (Berlin date; overwrite if it exists), in Ger
 |---|---|---|
 | App erreichbar | … | … |
 | Gating heute | … | … |
-| LIVE-Tage (14 T.) | n von 14, fehlend: … | verloren, nicht nachholbar |
+| LIVE-Tage (14 T.) | n von 14, fehlend: … | … |
 | Historische Aufholung | Job #…, … | … |
-| Outcomes geparkt | LIVE …, HIST … (Vortag: …) | … |
+| Outcomes geparkt | LIVE …, HIST …; trotz Kurs: … | … |
+| Outcomes überfällig | … (Vortag: …) | … |
 | Warteschlange | … | … |
 | Launcher-Log | … | … |
 

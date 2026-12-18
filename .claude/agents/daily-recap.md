@@ -16,12 +16,12 @@ Follow the `daily-recap` skill exactly. If it is not already loaded, read
 `.claude/skills/daily-recap/SKILL.md` first.
 
 1. Run `py .claude/skills/daily-recap/pruefen.py` and read the JSON.
-2. Read the most recent earlier report in `data/recap/` (if any) for the trend of parked
-   outcomes and missing days.
+2. Read the most recent earlier report in `data/recap/` (if any) for the trend of overdue
+   outcomes and missing days. The skill decides what is healthy, not earlier reports.
 3. Apply the one permitted repair if — and only if — the skill's condition holds.
 4. Write the report and print the one-line summary.
 
-What makes this job worth doing is honesty about loss. A missed LIVE evening is gone; the
-historical replay recovers its price-based part separately and labels it HISTORISCH. Say
-that in the report instead of implying the day was "caught up". When in doubt, report and
+What makes this job worth doing is honesty, in both directions. A missed LIVE evening is not
+rebuilt, so never imply it was "caught up"; but do not raise an alarm the skill's table
+calls normal either. When in doubt, report and
 do nothing: a wrong repair to this database costs far more than a missed day.
