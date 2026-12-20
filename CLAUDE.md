@@ -2,20 +2,24 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-> **Read `CONTEXT.md` first.** It carries the current state of the signal-engine work: what is
-> already shipped (so it is not rebuilt), the measured findings (so they are not re-derived), what
-> is open and in what order, and three failure modes that have already cost real work — a working
-> tree that sat behind HEAD, a broken `.gitignore` that commits a 37 MB WAL file, and the standing
-> instruction that pushes go to `main`.
+> **Read first, in this order:** the newest `PLAN-*.md` (live work plan, "Status" section);
+> `AUDIT-2026-11-16.md` (finding IDs L/A/W/P); then `CONTEXT.md` — measured signal-engine
+> findings not to be re-derived (Stand 2026-09-14, partly superseded, see its header) and its §0
+> failure modes: working tree behind HEAD, `.gitignore` losing `*.db-wal`, deleted snapshot
+> generation with backup, pushes go straight to `main`.
 
 ## What this is
 
-MacroDashboard is a self-hosted, local-first trading/investing terminal: FastAPI + Jinja2 + HTMX
-frontend, SQLAlchemy/SQLite persistence, APScheduler background jobs, Plotly charts, and
-yfinance/pandas_datareader/Quiver Quantitative for market data. It covers portfolio tracking, a
-technical+fundamental screener, single-stock deep analysis (SMC/liquidity, sector-adaptive quant
-scoring), backtesting, a trade journal, sector heatmaps, and a daily snapshot engine for signal
-outcome tracking. See `Benutzerhandbuch.md` for the full end-user feature walkthrough (German).
+A personal, professional-grade analysis terminal — Bloomberg as the bar for rigor, not a feature
+clone. The goal is that the user does no calculations by hand and can rely on its figures and
+recommendations; the snapshot engine is how that trust is earned, by measuring every
+recommendation against realized, market-adjusted outcomes, day by day.
+
+Stack: FastAPI + Jinja2 + HTMX frontend, SQLAlchemy/SQLite persistence, APScheduler background
+jobs, Plotly charts, yfinance/pandas_datareader/SEC/Quiver for data. It covers portfolio tracking,
+a technical+fundamental screener, single-stock deep analysis (SMC/liquidity, sector-adaptive quant
+scoring), backtesting, automatic trade journaling (no journal page), sector heatmaps, and the
+snapshot engine. See `Benutzerhandbuch.md` for the full end-user feature walkthrough (German).
 
 Code comments and commit messages are largely in German; keep that convention when editing
 existing modules unless the user asks otherwise.
@@ -26,10 +30,14 @@ Run everything with the `py` launcher (Windows).
 
 ```
 py -m uvicorn main:app --reload --port 8501    # dev server with reload
-py launcher.py                                  # native desktop window (system tray) + server
-py -m pytest                                     # run all tests
+py launcher.py                                  # server + start dialog (desktop app / browser) + tray
+py -m pytest -q                                  # 39 files, ~790 tests, a few seconds
 py -m pytest tests/test_position_management.py -k test_long_target_reached   # single test
+py backfill_cli.py                               # historical snapshot backfill, no server needed
 ```
+
+Other root `*_cli.py` scripts are long-running research runs that write to the DB — read the
+docstring first. In Windows PowerShell 5.1 read source files with `Get-Content -Encoding UTF8`.
 
 There is no lint/format/typecheck config committed (no `pyproject.toml`, `mypy.ini`, or CI
 workflow) despite a `.mypy_cache/` existing — type checking has historically been run ad hoc with
@@ -42,8 +50,8 @@ check before relying on one.
 
 `routers/*.py` → `services/*.py` → `models/*.py` + `database.py`. Routers stay thin (parse
 request, call a service, render a template or HTMX partial); business logic lives in `services/`.
-Services should not touch the DB directly except through `models/`. This separation is followed
-consistently — preserve it when adding features.
+Persistence goes through `database.py` (`get_session()`), which services import directly;
+`models/` holds dataclasses, not a DB layer. Keep DB access out of routers in new code.
 
 `main.py` wires the FastAPI app: DB init, Jinja2 templates (`app.state.templates`), one router
 include per feature area, and a `lifespan` that also boots the snapshot engine's scheduler.
@@ -59,10 +67,7 @@ documents *every* external API the project touches, including the keyless ones.
 - Secrets: `config.get_api_token(key)` reads the DB `Setting` table first (the `/settings` UI),
   then falls back to `.env`. Used by `services/quiver.py` and `services/news.py` (Finnhub).
   DB-first means a token entered in the UI overrides `.env` without a restart.
-- Plain values are module-level constants: `DATABASE_URL` (empty → `database.py` keeps its
-  absolute SQLite default), `APP_HOST`/`APP_PORT` (`launcher.py`), `SEC_USER_AGENT` /
-  `SCRAPER_USER_AGENT` / `CONGRESS_USER_AGENT`, `SNAPSHOT_RUN_TIME`
-  (`snapshot_engine/scheduler.py`).
+- Plain values are module-level constants in `config.py`.
 
 Add new external config here rather than reading `os.environ` ad hoc, and document it in
 `.env.example`. Note `config.get_api_token()` imports `database` lazily — `database.py` imports
@@ -71,80 +76,59 @@ Add new external config here rather than reading `os.environ` ad hoc, and docume
 ### Two different "models"
 
 - `database.py` — the actual SQLAlchemy ORM layer: engine/session factory (`get_session()`),
-  every table model (`WatchlistItem`, `Position`, `JournalEntry`, `SignalRecord`, `AlertRecord`,
-  `Setting`), and a one-time JSON→SQLite migration (`init_db()` reads legacy `data/*.json` files
-  on first run if the DB is empty).
+  the app's tables, and a one-time JSON→SQLite migration in `init_db()`. Snapshot-engine
+  tables live in `snapshot_engine/models.py` with their own `init_snapshot_db()`.
 - `models/*.py` — plain dataclasses / domain types used by services (e.g. `models/watchlist.py`
   defines a `WatchlistItem` dataclass distinct from `database.py`'s ORM `WatchlistItem`). Don't
   confuse the two when tracing a bug — check which module a name was imported from.
 
-SQLite runs in WAL mode with foreign keys on. Switching to Postgres is a single line
-(`DATABASE_URL` in `database.py`).
+SQLite runs in WAL mode with foreign keys on; `DATABASE_URL` in `.env` switches the engine.
+**No Alembic:** `create_all()` never adds columns to existing tables — schema changes need a
+hand-written migration (pattern: `_schema_migrieren` in `snapshot_engine/models.py`).
 
 ### Caching
 
-`services/cache_core.py` wraps most external-data service calls (`services/market_data.py`,
-`services/news.py`, `services/economic_calendar.py`, `services/options.py`,
-`services/portfolio.py`, `services/risk.py`, `services/signal_history.py`) in
-`cachetools.TTLCache` instances, keyed per data type with its own maxsize/TTL. Market-hours
-awareness (`_is_market_open()`, Xetra/US sessions in `Europe/Berlin` time) exists but individual
-cache TTLs are currently hardcoded rather than driven by `_market_ttl()`. `clear_all_caches()` is
-the "force refresh" hook wired to the sidebar's manual refresh button. When adding a new external
-data fetch, add a `cached_*` wrapper here rather than caching ad hoc in the service or router.
+`services/cache_core.py` holds all `TTLCache`s (TTLs hardcoded; `_market_ttl()` is unused).
+`clear_all_caches()` is the force-refresh hook (`POST /api/cache/clear`). New external fetch →
+add a `cached_*` wrapper there, never cache ad hoc in a service or router.
 
-### Position analysis pipeline (two generations coexist)
+### Scoring and position analysis
 
-- **Legacy / current production path**: `services/scoring.py` (a 1,354-line monolith) is what
-  `routers/analysis.py` actually calls today (`calc_quick_score`, `calc_position_score`,
-  `generate_position_relevance`).
-- **Newer, more structured engine**: `services/position_types.py` (all enums/dataclasses —
-  `PositionSide`, `AnalysisMode`, `TargetStatus`, `RecommendationType`, etc.) feeds a pipeline of
-  `services/target_stop_validator.py` → `services/position_state_engine.py` →
-  `services/position_metrics_engine.py` → `services/scoring_engine_v2.py` →
-  `services/recommendation_engine.py`, with `services/data_quality_engine.py` assessing input
-  completeness. `tests/test_position_management.py` (the only test file) exercises this pipeline,
-  not `scoring.py`.
-
-It is not fully resolved which path is authoritative for which surface — check which module a
-call site actually imports (`services.scoring` vs `services.scoring_engine_v2` /
-`services.recommendation_engine`) before assuming behavior, and don't assume changes to one path
-affect the other.
+- `services/scoring.py` — the signal score (`calc_full_score`, `calc_quick_score`,
+  `calc_technical_score`) for analysis, screener, backtesting and the snapshot engine.
+  **`SCORE_VERSION` is written into every snapshot: bump it whenever the same prices would give a
+  different cat_score** (rules in the comment above it). Otherwise measurement series mix.
+- Position management: `services/position_analysis.py` (`calc_position_analysis`,
+  `generate_position_relevance`) combines `target_stop_validator`, `position_state_engine`,
+  `position_metrics_engine`, `position_scoring`, `recommendation_engine`, `trailing_stop_engine`
+  and `data_quality_engine`, all typed via `position_types.py`.
 
 ### Snapshot engine
 
-`snapshot_engine/` is a self-contained subsystem with its own models (`snapshot_engine/models.py`:
-`AnalyseSnapshot`, `SnapshotKonfiguration`), router (prefix `/snapshot`), and an APScheduler
-`AsyncIOScheduler` cron job (`snapshot_engine/scheduler.py`, default 18:30 CET) started/stopped
-from `main.py`'s lifespan. The daily job always runs in two ordered steps — snapshot creation
-(`snapshot_engine.snapshot_service.alle_snapshots_ausfuehren`) then outcome backfill
-(`outcomes_nachtragen`) — this order is invariant since outcomes depend on prior snapshots
-existing. Purpose is tracking signal predictions against realized outcomes (groundwork for
-ML/signal-quality feedback).
+`snapshot_engine/` is self-contained: own models, router (prefix `/signals`; `/snapshot` only
+redirects), and two APScheduler jobs started from `main.py`'s lifespan (`scheduler.py`):
+- **Gating** (cron, `SNAPSHOT_RUN_TIME`, default 18:30 Berlin) queues due tickers.
+- **Drain** (every 3 min): `queue_abarbeiten` → `outcomes_nachtragen` → backfill step. The order
+  is invariant: outcomes need existing snapshots.
+
+**LIVE snapshots cannot be recreated.** A day the app is not running after the run time is lost
+(catch-up only on the same day). `autostart_einrichten.ps1` and the daily-recap agent exist for
+this. HISTORICAL rows can be replayed at any time.
 
 ### Frontend
 
-Server-rendered Jinja2 (`templates/pages/*.html` for full pages, `templates/partials/*.html` for
-HTMX-swapped fragments) + HTMX 2.0.4 (loaded via CDN in `templates/base.html`) + vanilla CSS
-(`static/css/`, split into `tokens.css`/`layout.css`/`sidebar.css`/`components.css`). No JS
-bundler/frontend framework. Plotly figures are computed server-side and serialized to JSON
-(`_fig_to_json` pattern in `routers/analysis.py`) for client-side rendering. `header_metrics_fn`
-(defined in `main.py`) is injected as a Jinja2 global so every template can render the top-bar
-S&P/Gold/DXY metrics without each router recomputing them.
-
-### External data & degradation
-
-`services/quiver.py` wraps Quiver Quantitative (institutional holdings, congress trades, insider
-data — needs `QUIVER_API_TOKEN` in `.env`) and falls back to `yfinance` when no token is
-configured. Most other market data goes through `services/market_data.py`
-(yfinance/pandas_datareader).
+Jinja2 pages/partials + HTMX + vanilla CSS, no build step. CSS load order in `base.html` matters.
+Plotly figures are built server-side (`charts.py`, `fig_to_json`) and rendered via
+`renderPlotly`. Recipe: skill `new-surface`.
 
 ## Known rough edges (see REVIEW.md for full detail)
 
-- Broad `except Exception` (~190 occurrences) and a couple of bare `except:` are still common.
-  `logging` has since been adopted in `snapshot_engine/` and `backfill_cli.py`/
-  `services/market_data_batch.py`, but the rest of the app (routers, most services, `main.py`,
-  `launcher.py`, `database.py`) still relies on ad hoc `print()`. Failures in scheduled jobs or
-  data fetches outside `snapshot_engine/` can still fail silently; keep this in mind when
-  debugging "missing data" reports.
+- ~215 broad `except Exception`, one bare `except:` (`services/portfolio.py`). `logging` is the
+  norm (skill `observability`); `print()` remains in `database.py`, `main.py`, `launcher.py` and
+  the signal-family services (accruals, analyst_revisions, insider, nettoemission, pead).
+  Swallowed exceptions are the usual cause of "missing data" reports.
 - `services/quiver.py` has unverified field-mapping TODOs (Quiver API response fields never
-  confirmed against real responses).
+  confirmed against real responses); without `QUIVER_API_TOKEN` it falls back to yfinance.
+- `data/stock_listings.csv` is tracked but rewritten by `market_data.get_stock_listings()` once
+  older than 24 h, which makes the tree dirty and shifts universe counts. Don't commit it
+  incidentally.
