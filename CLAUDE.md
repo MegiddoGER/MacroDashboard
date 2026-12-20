@@ -39,6 +39,9 @@ py backfill_cli.py                               # historical snapshot backfill,
 Other root `*_cli.py` scripts are long-running research runs that write to the DB — read the
 docstring first. In Windows PowerShell 5.1 read source files with `Get-Content -Encoding UTF8`.
 
+**Git: work and push directly on `main` — never create a feature branch.** A branch once made
+commits land off `main` unnoticed and misled the owner repeatedly (CONTEXT.md §0d).
+
 There is no lint/format/typecheck config committed (no `pyproject.toml`, `mypy.ini`, or CI
 workflow) despite a `.mypy_cache/` existing — type checking has historically been run ad hoc with
 `py -m mypy <files>`, not as a repeatable step. Don't assume a `mypy` or `ruff` config exists;
