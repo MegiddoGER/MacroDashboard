@@ -99,8 +99,10 @@ add a `cached_*` wrapper there, never cache ad hoc in a service or router.
 
 - `services/scoring.py` — the signal score (`calc_full_score`, `calc_quick_score`,
   `calc_technical_score`) for analysis, screener, backtesting and the snapshot engine.
-  **`SCORE_VERSION` is written into every snapshot: bump it whenever the same prices would give a
-  different cat_score** (rules in the comment above it). Otherwise measurement series mix.
+  **`SCORE_VERSION` is written into every signal snapshot (LIVE and HISTORICAL): bump it whenever
+  the same prices would give a different cat_score** (rules in the comment above it). Otherwise
+  measurement series mix. Position snapshots write `POSITION_SCORE_VERSION` into the same
+  `score_version` field; migrated legacy rows carry `"1.0.0"`.
 - Position management: `services/position_analysis.py` (`calc_position_analysis`,
   `generate_position_relevance`) combines `target_stop_validator`, `position_state_engine`,
   `position_metrics_engine`, `position_scoring`, `recommendation_engine`, `trailing_stop_engine`
