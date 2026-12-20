@@ -86,7 +86,11 @@ Write `data/recap/<YYYY-MM-DD>.md` (Berlin date; overwrite if it exists), in Ger
 
 **Ausgeführt:** none | the one manual run and its result
 **Braucht den Besitzer:** none | each item, one line, with the reason
+**Nächster Schritt im Plan:** one line
 ```
+
+The next step is the first open item under "Next session: start here" in the newest
+`PLAN-*.md` in the repository root. Only name it; it never makes the status `ACHTUNG`.
 
 `OK` = nothing to do. `REPARIERT` = the manual run fired and succeeded. `ACHTUNG` = anything
 under *Braucht den Besitzer*. Finish with a single line on stdout in the same form
