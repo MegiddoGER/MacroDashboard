@@ -1,6 +1,8 @@
 # SEC contact address (`SEC_USER_AGENT`)
 
-_2026-12-18 · status: open, left on the placeholder by owner decision_
+_2026-12-18 · status: **done 2026-12-21**: option 1, a project address is set in `.env` (not recorded here)_
+
+_Original note of 2026-12-18 below._
 
 **Decision.** The owner's personal email is not used here. Do not put it into
 `.env`, code, documents or requests. This file records the open item instead.

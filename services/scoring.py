@@ -675,31 +675,23 @@ def _score_fundamental(info, ticker, result: ScoreResult):
                 result.checklist.append({"Indikator": "Bilanzqualität", "Wert": balance['label'],
                     "Signal": "Akzeptabel ≈", "Beitrag": "0"})
 
-        # Insider-Sentiment (Corporate Insider — stärkster Einfluss)
+        # Insider (A4): nur Anzeige, kein Score — §2o misst keinen Vorsprung.
+        # Quelle ist die SEC-Tabelle (nur Käufe/Verkäufe am Markt), nicht
+        # Yahoos insider_purchases, das Zuteilungen als Käufe zählt.
+        from database import get_session
+        from services.insider import anzeige_kennzahl
+        db = get_session()
+        try:
+            sec_insider = anzeige_kennzahl(db, ticker)
+        finally:
+            db.close()
+        if sec_insider:
+            result.checklist.append({"Indikator": "Insider-Sentiment",
+                "Wert": f"{sec_insider['kaeufer']} Käufer / {sec_insider['verkaeufer']} Verkäufer",
+                "Signal": f"SEC Form 4, 6 Mon. bis {sec_insider['datenstand']:%d.%m.%Y}",
+                "Beitrag": "Info"})
+
         insider = get_insider_institutional(ticker)
-        if insider and insider.get('has_summary'):
-            buys = insider['purchases_count']
-            sells = insider['sales_count']
-            net_s = insider['net_shares']
-            result.cat_max["fundamental"] += 1
-            if buys > sells and net_s > 0 and buys >= 2:
-                result.cat_scores["fundamental"] += 1
-                result.checklist.append({"Indikator": "Insider-Sentiment",
-                    "Wert": f"{buys} Käufe / {sells} Verkäufe (Netto: {net_s:+,} Aktien)".replace(",", "."),
-                    "Signal": "Netto-Käufe ↑", "Beitrag": "+1"})
-                result.fundamental_text_parts.append(
-                    "Insider kaufen aktiv eigene Aktien — ein starkes Vertrauenssignal des Managements.")
-            elif sells > buys and net_s < 0 and sells >= 2:
-                result.cat_scores["fundamental"] -= 1
-                result.checklist.append({"Indikator": "Insider-Sentiment",
-                    "Wert": f"{buys} Käufe / {sells} Verkäufe (Netto: {net_s:+,} Aktien)".replace(",", "."),
-                    "Signal": "Netto-Verkäufe ↓", "Beitrag": "-1"})
-                result.fundamental_text_parts.append(
-                    "Auffällig viele Insider-Verkäufe — das Management scheint Gewinne zu sichern.")
-            else:
-                result.checklist.append({"Indikator": "Insider-Sentiment",
-                    "Wert": f"{buys} K / {sells} V",
-                    "Signal": "Neutral ≈", "Beitrag": "0"})
 
         # ── Kongress-Trades — leichter Einfluss (±0.5) ──
         # Nur Trades mit extrem schneller Meldung (<15 Tage) fließen ins Scoring ein.

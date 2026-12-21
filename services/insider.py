@@ -71,8 +71,13 @@ from database import InsiderGeschaeft
 logger = logging.getLogger(__name__)
 
 
-QUARTALS_URL = ("https://www.sec.gov/files/structureddata/data/"
-                "insider-transactions-data-sets/{jahr}q{quartal}_form345.zip")
+# Ab 2026Q2 legt die SEC die Datensätze unter `datastandardsinnovation` ab,
+# die älteren bleiben unter `structureddata` (geprüft 2026-12-21 an der
+# Übersichtsseite). Beide Pfade werden der Reihe nach versucht.
+QUARTALS_URLS = tuple(
+    f"https://www.sec.gov/files/{ordner}/data/"
+    "insider-transactions-data-sets/{jahr}q{quartal}_form345.zip"
+    for ordner in ("datastandardsinnovation", "structureddata"))
 
 # Wie in `services/accruals.py`: die SEC bittet um höchstens zehn Anfragen je
 # Sekunde. Hier fällt der Abstand ohnehin kaum ins Gewicht — es sind vierzig
@@ -169,16 +174,18 @@ def quartal_laden(jahr: int, quartal: int,
         with open(datei, "rb") as f:
             return f.read()
 
-    url = QUARTALS_URL.format(jahr=jahr, quartal=quartal)
-    try:
-        antwort = requests.get(url, headers=_kopfzeilen(), timeout=180)
-    except Exception as e:
-        logger.warning("SEC-Abruf %dQ%d fehlgeschlagen: %s", jahr, quartal, e)
-        return None
-    finally:
-        time.sleep(ABSTAND_SEKUNDEN)
-
-    if antwort.status_code == 404:
+    for vorlage in QUARTALS_URLS:
+        try:
+            antwort = requests.get(vorlage.format(jahr=jahr, quartal=quartal),
+                                   headers=_kopfzeilen(), timeout=180)
+        except Exception as e:
+            logger.warning("SEC-Abruf %dQ%d fehlgeschlagen: %s", jahr, quartal, e)
+            return None
+        finally:
+            time.sleep(ABSTAND_SEKUNDEN)
+        if antwort.status_code != 404:
+            break
+    else:
         logger.info("SEC-Datensatz %dQ%d noch nicht veröffentlicht.",
                     jahr, quartal)
         return None
@@ -582,6 +589,35 @@ def kennzahl_vor(reihe: Optional[list[tuple]], zeitpunkt: datetime,
         "kauf_wert": kauf_wert,
         "verkauf_wert": verkauf_wert,
         "n_geschaefte": n,
+    }
+
+
+def anzeige_kennzahl(db: Session, ticker: str) -> Optional[dict]:
+    """Offene Käufe und Verkäufe der letzten sechs Monate, zur Anzeige (A4).
+
+    Ersetzt Yahoos `insider_purchases`, das Zuteilungen und Ausübungen als
+    Käufe zählt (MSFT: 17 „Käufe“ gegen 2 echte). Keine Score-Größe: §2o hat
+    gemessen, dass Insiderkäufe hier keinen Vorsprung tragen.
+
+    Das Fenster endet am **Datenstand** des Bestands (letztes
+    Einreichungsdatum), nicht heute: die SEC veröffentlicht vierteljährlich,
+    ein Fenster bis heute wäre am aktuellen Rand teils oder ganz leer.
+
+    Returns:
+        None, wenn der Ticker im Bestand nicht vorkommt (kein US-Emittent oder
+        außerhalb des Universums). Sonst {"kaeufer", "verkaeufer",
+        "datenstand"}, im leeren Fenster mit 0 und 0.
+    """
+    reihe = geschaefte_je_ticker(db, [ticker]).get(ticker.strip().upper())
+    if not reihe:
+        return None
+    from sqlalchemy import func
+    datenstand = db.query(func.max(InsiderGeschaeft.bekannt_ab)).scalar()
+    kennzahl = kennzahl_vor(reihe, datenstand + timedelta(days=MIN_ABSTAND_TAGE))
+    return {
+        "kaeufer": kennzahl["kaeufer"] if kennzahl else 0,
+        "verkaeufer": kennzahl["verkaeufer"] if kennzahl else 0,
+        "datenstand": datenstand,
     }
 
 
