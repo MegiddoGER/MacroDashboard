@@ -64,6 +64,7 @@ import zipfile
 from datetime import date, datetime, timedelta
 from typing import Iterable, Optional
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from database import InsiderGeschaeft
@@ -659,8 +660,40 @@ def anzeige_laden(ticker: str) -> Optional[dict]:
 
 
 # ---------------------------------------------------------------------------
-# Kommandozeile
+# Auffrischung und Kommandozeile
 # ---------------------------------------------------------------------------
+
+def _snapshot_universum(db: Session) -> list[str]:
+    from snapshot_engine.models import AnalyseModus, AnalyseSnapshot
+    return [t for (t,) in db.query(AnalyseSnapshot.ticker)
+            .filter(AnalyseSnapshot.analyse_modus == AnalyseModus.NEUE_POSITION)
+            .distinct().all()]
+
+
+def fehlende_quartale(db: Session, heute: date) -> list[tuple[int, int]]:
+    """Abgeschlossene Quartale nach dem jüngsten im Bestand.
+
+    Ohne Bestand leer: der Erstaufbau über zehn Jahre bleibt ein bewusster
+    Lauf (`cli`). Die SEC veröffentlicht ein Quartal erst nach seinem Ende.
+    """
+    stand = db.query(func.max(InsiderGeschaeft.bekannt_ab)).scalar()
+    if stand is None:
+        return []
+    letztes = (stand.year, (stand.month - 1) // 3 + 1)
+    laufend = (heute.year, (heute.month - 1) // 3 + 1)
+    return [q for q in quartale(stand.date(), heute) if letztes < q < laufend]
+
+
+def auffrischen(db: Session, heute: Optional[date] = None) -> int:
+    """Lädt fehlende Quartale nach. Gibt die Zahl neuer Geschäfte zurück."""
+    offen = fehlende_quartale(db, heute or date.today())
+    if not offen:
+        return 0
+    def erster_tag(q: tuple[int, int]) -> date:
+        return date(q[0], 3 * q[1] - 2, 1)
+    return insider_backfill(db, _snapshot_universum(db),
+                            erster_tag(offen[0]), erster_tag(offen[-1]))["neu"]
+
 
 def cli(von_jahr: int = 2016) -> None:
     """Bestandsaufbau über das Snapshot-Universum."""
@@ -674,15 +707,10 @@ def cli(von_jahr: int = 2016) -> None:
               "sperrt Abrufer ohne eine solche.")
 
     from database import get_session
-    from snapshot_engine.models import AnalyseModus, AnalyseSnapshot
 
     db = get_session()
     try:
-        tickers = [
-            t for (t,) in db.query(AnalyseSnapshot.ticker)
-            .filter(AnalyseSnapshot.analyse_modus == AnalyseModus.NEUE_POSITION)
-            .distinct().all()
-        ]
+        tickers = _snapshot_universum(db)
         print(f"Universum: {len(tickers)} Ticker.")
         ergebnis = insider_backfill(db, tickers, date(von_jahr, 1, 1))
         print(f"Quartale: {ergebnis['quartale_geladen']}/"

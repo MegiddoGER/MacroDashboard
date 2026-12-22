@@ -1,7 +1,7 @@
 """
 snapshot_engine/scheduler.py — Hintergrund-Jobs der Signal-Qualitäts-Engine.
 
-Zwei Jobs auf einem gemeinsamen AsyncIOScheduler:
+Drei Jobs auf einem gemeinsamen AsyncIOScheduler:
 
   1. Gating (Cron, täglich nach Börsenschluss)
      Ein günstiger Batch-Lauf über das gesamte Universum, der die fälligen
@@ -15,6 +15,10 @@ Zwei Jobs auf einem gemeinsamen AsyncIOScheduler:
      Outcomes nach, erneuert bei Bedarf den historischen Replay und schiebt
      ihn weiter. Bewusst intervallgesteuert statt als ein langer Lauf: so
      bleibt der Fortschritt in der DB und übersteht einen Neustart der App.
+
+  3. SEC-Insiderdaten (Intervall)
+     Lädt ein neues Quartal nach, sobald die SEC es veröffentlicht. Fragt
+     höchstens einmal am Tag und nie neben dem Abendlauf.
 
 Daraus folgt die Arbeitsteilung: die HISTORISCHE Reihe wächst unabhängig von
 der Uhrzeit weiter, weil der Replay sein Fenster am Stichtag abschneidet und
@@ -51,6 +55,8 @@ DRAIN_OUTCOME_LIMIT = 300           # Outcomes je Drain-Tick
 
 BERLIN = ZoneInfo("Europe/Berlin")
 GATING_LETZTER_LAUF_KEY = "gating_letzter_lauf"   # Setting: ISO-Datum (Berlin)
+INSIDER_LETZTE_PRUEFUNG_KEY = "insider_letzte_pruefung"   # Setting: ISO-Datum
+INSIDER_INTERVALL_MINUTEN = 60
 NACHHOLEN_VERZOEGERUNG_S = 60       # App erst fertig starten lassen
 
 _scheduler: AsyncIOScheduler | None = None
@@ -159,6 +165,51 @@ def _drain_job():
 
 
 # ---------------------------------------------------------------------------
+# Job 3 — SEC-Insiderdaten
+# ---------------------------------------------------------------------------
+
+def insider_pruefung_faellig(jetzt: datetime, letzte: Optional[str],
+                             queue_offen: int,
+                             uhrzeit: str = TAEGLICHER_LAUF_UHRZEIT) -> bool:
+    """Darf jetzt nach einem neuen Quartal gefragt werden?
+
+    Einmal je Kalendertag und nicht, solange der Abendlauf ansteht oder
+    arbeitet: ein Quartal schreibt tausende Zeilen in einem Zug, und SQLite
+    kennt nur einen Schreiber. LIVE-Snapshots haben Vorrang.
+    """
+    if letzte == jetzt.date().isoformat() or queue_offen:
+        return False
+    lauf = datetime.combine(jetzt.date(), _lauf_uhrzeit(uhrzeit), jetzt.tzinfo)
+    return not lauf - timedelta(hours=1) <= jetzt <= lauf + timedelta(hours=1)
+
+
+def _insider_job():
+    """Lädt neu veröffentlichte SEC-Quartale nach."""
+    session = get_session()
+    try:
+        from services.insider import auffrischen
+        from snapshot_engine.models import BackfillStatus, SignalLiveQueue
+
+        offen = session.query(SignalLiveQueue).filter(
+            SignalLiveQueue.status.in_([BackfillStatus.AUSSTEHEND,
+                                        BackfillStatus.LAEUFT])).count()
+        jetzt = datetime.now(BERLIN)
+        if not insider_pruefung_faellig(
+                jetzt, get_setting(INSIDER_LETZTE_PRUEFUNG_KEY), offen):
+            return
+        # Vor dem Abruf gemerkt: ein Fehler soll nicht stündlich wiederkehren.
+        set_setting(INSIDER_LETZTE_PRUEFUNG_KEY, jetzt.date().isoformat())
+        neu = auffrischen(session, jetzt.date())
+        if neu:
+            logger.info("SEC-Insiderdaten: %d neue Geschäfte.", neu)
+    except Exception as e:
+        logger.error("Auffrischung der SEC-Insiderdaten fehlgeschlagen: %s", e,
+                     exc_info=True)
+    finally:
+        session.close()
+
+
+# ---------------------------------------------------------------------------
 # Start / Stop
 # ---------------------------------------------------------------------------
 
@@ -214,6 +265,18 @@ def scheduler_starten():
         replace_existing=True,
         max_instances=1,          # Überlappende Läufe verhindern
         coalesce=True,            # Verpasste Läufe zusammenfassen, nicht nachholen
+    )
+
+    _scheduler.add_job(
+        _insider_job,
+        trigger=IntervalTrigger(minutes=INSIDER_INTERVALL_MINUTEN),
+        id="sec_insider",
+        name="SEC-Insiderdaten auffrischen",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        # Kurz nach dem Start, sonst liefe er bei kurzen Sitzungen nie.
+        next_run_time=jetzt + timedelta(minutes=10),
     )
 
     _scheduler.start()

@@ -56,10 +56,11 @@ from __future__ import annotations
 import logging
 import time
 from collections import defaultdict
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from math import log
 from typing import Iterable, Optional
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from database import NettoemissionKennzahl
@@ -381,6 +382,20 @@ def nettoemission_je_ticker(db: Session,
     return dict(reihen)
 
 
+def faellige_ticker(db: Session, heute: date) -> list[str]:
+    """Ticker, deren jüngste Jahresperiode mindestens ein Jahr zurückliegt.
+
+    Alle übrigen können noch keinen neuen Jahresabschluss eingereicht haben;
+    sie abzufragen kostete rund zwei Stunden ohne ein mögliches Ergebnis.
+    """
+    schwelle = datetime.combine(heute - timedelta(days=PAARABSTAND[0]),
+                                datetime.min.time())
+    return [t for (t,) in db.query(NettoemissionKennzahl.ticker)
+            .group_by(NettoemissionKennzahl.ticker)
+            .having(func.max(NettoemissionKennzahl.periode_ende) < schwelle)
+            .order_by(NettoemissionKennzahl.ticker)]
+
+
 def cli(auffrischen: bool = False) -> None:
     """Bestandsaufbau ueber das erweiterte Universum (Auftrag C).
 
@@ -390,8 +405,8 @@ def cli(auffrischen: bool = False) -> None:
     Titeln haelt. Die Auswertung laeuft ueber `auswertung/kurspanel.py` und
     braucht dafuer keine Snapshots.
 
-    Ohne `auffrischen` werden Ticker mit Bestand uebersprungen, neue Perioden
-    also nur fuer bisher fehlende Ticker geladen.
+    Mit `auffrischen` stattdessen nur die Ticker mit Bestand, fuer die ein
+    neuer Jahresabschluss vorliegen kann (`faellige_ticker`).
     """
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -408,7 +423,8 @@ def cli(auffrischen: bool = False) -> None:
     database.init_db()
     db = database.get_session()
     try:
-        tickers = erweitertes_universum(db, nur_mit_sec_historie=True)
+        tickers = (faellige_ticker(db, date.today()) if auffrischen
+                   else erweitertes_universum(db, nur_mit_sec_historie=True))
         print(f"Universum: {len(tickers)} Ticker.")
         ergebnis = nettoemission_backfill(
             db, tickers, ueberspringen_wenn_vorhanden=not auffrischen)
