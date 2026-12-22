@@ -145,13 +145,8 @@ def calc_equity_curve(current_prices: dict[str, float] | None = None) -> pd.Data
                 except:
                     currency = "EUR" if t.endswith(".DE") else "USD"
                     
-                if currency != "EUR":
-                    from services.forex import get_rate_to_eur
-                    rate = get_rate_to_eur(currency)
-                    if rate:
-                        series = series * rate
-                        
-                hist_data[t] = series
+                from services.forex import kursreihe_in_eur
+                hist_data[t] = kursreihe_in_eur(series, currency)
         except Exception:
             pass
 
@@ -184,21 +179,7 @@ def calc_equity_curve(current_prices: dict[str, float] | None = None) -> pd.Data
             continue
 
         qty = pos.get("quantity", 0)
-        buy_price = pos.get("buy_price", 0)
-        
-        # BUG #4/2 Fix: EUR Konvertierung für den Kaufpreis
-        try:
-            tk = yf.Ticker(ticker)
-            currency = tk.info.get("currency") or "USD"
-        except Exception:
-            currency = "EUR" if ticker.endswith(".DE") else "USD"
-            
-        buy_price_eur = buy_price
-        if currency != "EUR":
-            from services.forex import get_rate_to_eur
-            rate = get_rate_to_eur(currency)
-            if rate:
-                buy_price_eur = buy_price * rate
+        buy_price = pos.get("buy_price", 0)  # immer EUR, siehe add_position
 
         sell_dt = None
         if pos.get("sell_date"):
@@ -217,11 +198,11 @@ def calc_equity_curve(current_prices: dict[str, float] | None = None) -> pd.Data
         # Daily P&L für TWRR-Berechnung
         price_diff = prices_in_range.diff()
         if not price_diff.empty:
-            price_diff.iloc[0] = prices_in_range.iloc[0] - buy_price_eur
+            price_diff.iloc[0] = prices_in_range.iloc[0] - buy_price
             daily_pnl[mask] += price_diff * qty
             
         portfolio_values[mask] += prices_in_range * qty
-        cash_invested[mask] += buy_price_eur * qty
+        cash_invested[mask] += buy_price * qty
 
     # Nur Tage mit Werten > 0
     active_mask = portfolio_values > 0

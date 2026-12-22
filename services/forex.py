@@ -11,6 +11,8 @@ Fallback: Statische Rates bei API-Fehler.
 
 import warnings
 import time
+from datetime import timedelta
+
 import yfinance as yf
 
 
@@ -135,6 +137,28 @@ def kurse_umrechnen(hist, faktor: float):
     spalten = [s for s in ("Open", "High", "Low", "Close") if s in kopie.columns]
     kopie[spalten] = kopie[spalten] * faktor
     return kopie
+
+
+def kursreihe_in_eur(reihe, currency: str):
+    """Schlusskursreihe in EUR, jeder Tag mit dem Wechselkurs dieses Tages.
+
+    Ohne Wechselkurshistorie gilt der heutige Kurs für die ganze Reihe.
+    """
+    haupt = _UNTEREINHEITEN.get(currency, currency).upper()
+    if haupt == "EUR" or reihe.empty:
+        return reihe
+    try:
+        fx = yf.Ticker(f"{haupt}EUR=X").history(
+            start=(reihe.index[0] - timedelta(days=7)).strftime("%Y-%m-%d"))["Close"]
+        fx.index = fx.index.tz_localize(None).normalize()
+        fx = fx[~fx.index.duplicated(keep="last")].dropna()
+        tage = fx.reindex(reihe.index.normalize(), method="ffill").bfill()
+        if not tage.isna().any():
+            teiler = 100 if currency in _UNTEREINHEITEN else 1
+            return reihe * tage.to_numpy() / teiler
+    except Exception as exc:
+        warnings.warn(f"forex: keine Kurshistorie für {haupt}/EUR: {exc}")
+    return reihe * get_rate_to_eur(currency)
 
 
 def dcf_umrechnen(dcf: dict | None, faktor: float) -> dict | None:

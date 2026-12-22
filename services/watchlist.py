@@ -728,8 +728,8 @@ def calc_position_pnl(position: dict, current_price: float | None = None) -> dic
 def calc_portfolio_summary(current_prices: dict[str, float] | None = None) -> dict:
     """Berechnet eine Gesamt-Portfolio-Übersicht.
 
-    Hinweis: Mischt EUR- (.DE) und USD-Positionen OHNE Wechselkursumrechnung.
-    Das currency_mixed-Flag gibt an, ob die P&L-Werte FX-Effekte enthalten.
+    Kauf- und Verkaufspreise sind in EUR gespeichert, `current_prices` kommt
+    in EUR ("Kurs (€)"): hier wird nichts mehr umgerechnet.
     """
     if current_prices is None:
         current_prices = {}
@@ -740,43 +740,14 @@ def calc_portfolio_summary(current_prices: dict[str, float] | None = None) -> di
     total_invested = 0.0
     total_value = 0.0
     realized_pnl = 0.0
-    has_de = False
-    has_us = False
 
-    from services.forex import convert_to_eur
-    
     for op in open_positions:
-        pos = op["position"]
-        ticker = op.get("ticker", "")
-        currency = "EUR" if ticker.endswith(".DE") else "USD"
-        if ticker.endswith(".DE"):
-            has_de = True
-        else:
-            has_us = True
-            
-        price = current_prices.get(ticker)
-        pnl = calc_position_pnl(pos, price)
-        
-        invested_eur = convert_to_eur(pnl["invested"], currency) or pnl["invested"]
-        current_value_eur = convert_to_eur(pnl["current_value"], currency) or pnl["current_value"]
-        
-        total_invested += invested_eur
-        total_value += current_value_eur
+        pnl = calc_position_pnl(op["position"], current_prices.get(op.get("ticker", "")))
+        total_invested += pnl["invested"]
+        total_value += pnl["current_value"]
 
     for cp in closed_positions:
-        pos = cp["position"]
-        ticker = cp.get("ticker", "")
-        currency = "EUR" if ticker.endswith(".DE") else "USD"
-        if ticker.endswith(".DE"):
-            has_de = True
-        else:
-            has_us = True
-            
-        pnl = calc_position_pnl(pos)
-        
-        # P&L in EUR umrechnen
-        realized_eur = convert_to_eur(pnl["pnl_eur"], currency) or pnl["pnl_eur"]
-        realized_pnl += realized_eur
+        realized_pnl += calc_position_pnl(cp["position"])["pnl_eur"]
 
     unrealized_pnl = total_value - total_invested
     total_pnl = unrealized_pnl + realized_pnl
@@ -791,7 +762,6 @@ def calc_portfolio_summary(current_prices: dict[str, float] | None = None) -> di
         "total_pnl_pct": round(total_pnl_pct, 2),
         "open_positions_count": len(open_positions),
         "closed_positions_count": len(closed_positions),
-        "currency_mixed": has_de and has_us,
     }
 
 
