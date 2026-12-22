@@ -27,6 +27,7 @@ WAL-Modus nur einen Schreiber.
 
 Beispiele:
     py kurs_backfill_cli.py                     # erweitertes Universum, ab 2015
+    py kurs_backfill_cli.py --auffrischen       # veraltete Reihen erneuern
     py kurs_backfill_cli.py --status            # nur Bestand anzeigen
     py kurs_backfill_cli.py --ohne-deutsche     # nur US-Titel
     py kurs_backfill_cli.py --alle-us           # auch ohne SEC-Historie (5.364)
@@ -37,7 +38,7 @@ import argparse
 import logging
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 # Ticker je Netzabruf. yfinance buendelt sie in einen Request; groessere
 # Bloecke sind schneller, laufen aber eher in eine Drosselung. 50 hat sich
@@ -57,6 +58,9 @@ START = datetime(2015, 1, 1)
 # drei Handelstagen wuerde sonst als "vorhanden" gelten und beim naechsten
 # Lauf nicht mehr nachgeholt.
 MIN_BARS = 60
+
+# Ab diesem Rueckstand laedt `--auffrischen` eine Reihe neu.
+VERALTET_TAGE = 14
 
 
 def _logging_einrichten(ausfuehrlich: bool):
@@ -114,6 +118,9 @@ def main() -> int:
                         help="DAX/MDAX/SDAX weglassen.")
     parser.add_argument("--neu-laden", action="store_true",
                         help="Vorhandene Reihen ueberschreiben statt ueberspringen.")
+    parser.add_argument("--auffrischen", action="store_true",
+                        help=f"Reihen neu laden, die aelter als "
+                             f"{VERALTET_TAGE} Tage enden.")
     parser.add_argument("-v", "--ausfuehrlich", action="store_true")
     args = parser.parse_args()
 
@@ -121,7 +128,9 @@ def main() -> int:
     logger = logging.getLogger("kurs_backfill")
 
     import database
-    from services.kurshistorie import fehlende_ticker, reihe_speichern
+    from services.kurshistorie import (
+        fehlende_ticker, reihe_speichern, veraltete_reihen,
+    )
     from services.market_data_batch import batch_download_ohlcv
 
     database.init_db()
@@ -136,7 +145,13 @@ def main() -> int:
             _status(db, tickers)
             return 0
 
-        offen = tickers if args.neu_laden else fehlende_ticker(db, tickers)
+        umfang: dict[str, int] = {}
+        if args.auffrischen:
+            umfang = veraltete_reihen(
+                db, datetime.now() - timedelta(days=VERALTET_TAGE))
+            offen = [t for t in tickers if t in umfang]
+        else:
+            offen = tickers if args.neu_laden else fehlende_ticker(db, tickers)
         if not offen:
             print("Alle Reihen liegen bereits vor.")
             _status(db, tickers)
@@ -166,6 +181,14 @@ def main() -> int:
             for ticker in block:
                 hist = daten.get(ticker)
                 if hist is None or hist.empty:
+                    fehlgeschlagen += 1
+                    continue
+                # Speichern ersetzt die ganze Reihe: ein Teilabruf darf keine
+                # lange Historie verdraengen.
+                if len(hist) < umfang.get(ticker, 0) * 0.95:
+                    logger.warning("%s: nur %d statt %d Tage geliefert, "
+                                   "Bestand bleibt.", ticker, len(hist),
+                                   umfang[ticker])
                     fehlgeschlagen += 1
                     continue
                 try:

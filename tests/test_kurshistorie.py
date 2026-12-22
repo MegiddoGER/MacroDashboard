@@ -268,3 +268,11 @@ def test_fehlende_ticker_nennt_nur_die_leeren(db):
     zeilen_speichern(db, "AAPL", _zeilen(2))
     assert fehlende_ticker(db, ["AAPL", "MSFT", "SAP.DE"]) == ["MSFT", "SAP.DE"]
     assert fehlende_ticker(db, []) == []
+
+
+def test_veraltete_reihen_mit_umfang(db):
+    from services.kurshistorie import veraltete_reihen
+    for ticker, jahr in (("ALT", 2025), ("NEU", 2026)):
+        zeilen_speichern(db, ticker, [
+            (datetime(jahr, 1, t), 1.0, 1.0, 1.0, 1.0, 1.0) for t in (2, 3, 6)])
+    assert veraltete_reihen(db, datetime(2025, 6, 1)) == {"ALT": 3}

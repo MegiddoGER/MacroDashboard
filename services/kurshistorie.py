@@ -229,6 +229,14 @@ def bestand(db: Session, ticker: Optional[str] = None) -> dict:
     }
 
 
+def veraltete_reihen(db: Session, stichtag: datetime) -> dict[str, int]:
+    """Ticker, deren Reihe vor `stichtag` endet, mit ihrer Zeilenzahl."""
+    zeilen = (db.query(KursHistorie.ticker, func.count(KursHistorie.id))
+              .group_by(KursHistorie.ticker)
+              .having(func.max(KursHistorie.datum) < stichtag))
+    return {t: n for t, n in zeilen}
+
+
 def fehlende_ticker(db: Session, tickers: Iterable[str]) -> list[str]:
     """Welche der übergebenen Ticker (noch) keine Reihe im Bestand haben."""
     gewuenscht = [t for t in tickers if t]
