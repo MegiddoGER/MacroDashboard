@@ -36,11 +36,11 @@ def db():
         engine.dispose()
 
 
-def _geschaeft(db, ticker, bekannt_ab, owner, code, nr):
+def _geschaeft(db, ticker, bekannt_ab, owner, code, nr, cik=None):
     db.add(InsiderGeschaeft(
         ticker=ticker, accession=f"acc-{nr}", sec_sk=str(nr),
         owner_cik=owner, trans_datum=bekannt_ab, bekannt_ab=bekannt_ab,
-        code=code, wert=1000.0))
+        code=code, wert=1000.0, issuer_cik=cik))
 
 
 @pytest.fixture
@@ -141,3 +141,15 @@ def test_xetra_notierung_findet_den_us_emittenten(monkeypatch, bestand):
                         lambda db, t: {"MSF.DE": "MSFT"}.get(t))
     assert insider.anzeige_laden("MSF.DE")["kaeufer"] == 2
     assert insider.anzeige_laden("NVDA")["verkaeufer"] == 1
+
+
+def test_aktiengattungen_eines_emittenten_zaehlen_zusammen(bestand):
+    """Alphabet meldet unter GOOG und GOOGL; GOOG allein zeigte 0 und 0."""
+    for nr, (ticker, cik, owner) in enumerate([
+            ("GOOG", "1652044", "g1"), ("GOOGL", "1652044", "g2"),
+            ("GOOGL", "1652044", "g1"), ("FREMD", "999", "x")], start=100):
+        _geschaeft(bestand, ticker, datetime(2026, 3, 1), owner, VERKAUF,
+                   nr, cik)
+    bestand.commit()
+    for ticker in ("GOOG", "GOOGL"):
+        assert anzeige_kennzahl(bestand, ticker)["verkaeufer"] == 2

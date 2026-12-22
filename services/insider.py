@@ -592,6 +592,27 @@ def kennzahl_vor(reihe: Optional[list[tuple]], zeitpunkt: datetime,
     }
 
 
+def _kuerzel_des_emittenten(db: Session, ticker: str) -> list[str]:
+    """Alle Kürzel, unter denen der Emittent meldet, `ticker` eingeschlossen.
+
+    Alphabet meldet unter GOOG und GOOGL. Maßgeblich ist die CIK der jüngsten
+    Meldung: ein Kürzel kann neu vergeben worden sein.
+    """
+    kuerzel = ticker.strip().upper()
+    zeile = (db.query(InsiderGeschaeft.issuer_cik, InsiderGeschaeft.bekannt_ab)
+             .filter(InsiderGeschaeft.ticker == kuerzel,
+                     InsiderGeschaeft.issuer_cik.isnot(None))
+             .order_by(InsiderGeschaeft.bekannt_ab.desc()).first())
+    if zeile is None:
+        return [kuerzel]
+    # Über das indizierte Datum eingegrenzt: issuer_cik hat keinen Index, über
+    # den ganzen Bestand dauerte die Suche mehrere Sekunden.
+    weitere = db.query(InsiderGeschaeft.ticker).filter(
+        InsiderGeschaeft.bekannt_ab >= zeile[1] - timedelta(days=183),
+        InsiderGeschaeft.issuer_cik == zeile[0]).distinct()
+    return sorted({kuerzel, *(t for (t,) in weitere)})
+
+
 def anzeige_kennzahl(db: Session, ticker: str) -> Optional[dict]:
     """Offene Käufe und Verkäufe der letzten sechs Monate, zur Anzeige (A4).
 
@@ -608,7 +629,8 @@ def anzeige_kennzahl(db: Session, ticker: str) -> Optional[dict]:
         außerhalb des Universums). Sonst {"kaeufer", "verkaeufer",
         "datenstand"}, im leeren Fenster mit 0 und 0.
     """
-    reihe = geschaefte_je_ticker(db, [ticker]).get(ticker.strip().upper())
+    reihen = geschaefte_je_ticker(db, _kuerzel_des_emittenten(db, ticker))
+    reihe = sorted((g for r in reihen.values() for g in r), key=lambda g: g[0])
     if not reihe:
         return None
     from sqlalchemy import func
