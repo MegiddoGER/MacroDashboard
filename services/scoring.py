@@ -689,13 +689,8 @@ def _score_fundamental(info, ticker, result: ScoreResult):
         # Insider (A4): nur Anzeige, kein Score — §2o misst keinen Vorsprung.
         # Quelle ist die SEC-Tabelle (nur Käufe/Verkäufe am Markt), nicht
         # Yahoos insider_purchases, das Zuteilungen als Käufe zählt.
-        from database import get_session
-        from services.insider import anzeige_kennzahl
-        db = get_session()
-        try:
-            sec_insider = anzeige_kennzahl(db, ticker)
-        finally:
-            db.close()
+        from services.insider import anzeige_laden
+        sec_insider = anzeige_laden(ticker)
         if sec_insider:
             result.signals["insider_netto_kaeufer"] = (
                 sec_insider['kaeufer'] - sec_insider['verkaeufer'])

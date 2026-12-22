@@ -131,3 +131,13 @@ def test_neuer_sec_pfad_zuerst_alter_als_rueckfall(monkeypatch):
     monkeypatch.setattr(insider, "ABSTAND_SEKUNDEN", 0)
     assert insider.quartal_laden(2025, 4, cache=False) == b"zip"
     assert [("datastandardsinnovation" in u) for u in abgerufen] == [True, False]
+
+
+def test_xetra_notierung_findet_den_us_emittenten(monkeypatch, bestand):
+    """Die Seite löst MSFT zu MSF.DE auf, die SEC-Tabelle führt nur MSFT."""
+    from services import insider, ticker_zuordnung
+    monkeypatch.setattr(database, "get_session", lambda: bestand)
+    monkeypatch.setattr(ticker_zuordnung, "us_ticker_fuer",
+                        lambda db, t: {"MSF.DE": "MSFT"}.get(t))
+    assert insider.anzeige_laden("MSF.DE")["kaeufer"] == 2
+    assert insider.anzeige_laden("NVDA")["verkaeufer"] == 1

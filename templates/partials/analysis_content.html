@@ -459,41 +459,17 @@
   <!-- ═══ Tab: Übersicht ═══ -->
   <div id="tab-insider-overview" class="tab-content active">
 
-    <!-- Netto-Sentiment Balken -->
+    <!-- Käufe und Verkäufe am offenen Markt, dieselbe Quelle wie die Checkliste -->
     {% set sentiment = insider.get('net_sentiment_90d', {}) %}
-    {% set total_trades = (sentiment.get('buys_count', 0) + sentiment.get('sells_count', 0)) or (insider.purchases_count + insider.sales_count) %}
-    {% set buy_count = sentiment.get('buys_count', 0) or insider.purchases_count %}
-    {% set sell_count = sentiment.get('sells_count', 0) or insider.sales_count %}
-    {% if total_trades > 0 %}
-    {% set buy_pct = (buy_count / total_trades * 100)|int %}
-    {% set sell_pct = 100 - buy_pct %}
-    <h5 style="margin-bottom:8px;">Netto-Sentiment (90 Tage)</h5>
-    <div class="sentiment-bar-container">
-      <span class="sentiment-label" style="color:var(--green);">{{ buy_count }} Käufe</span>
-      <div class="sentiment-bar">
-        {% if buy_pct > 0 %}<div class="sentiment-bar-buy" style="width:{{ buy_pct }}%;">{{ buy_pct }}%</div>{% endif %}
-        {% if sell_pct > 0 %}<div class="sentiment-bar-sell" style="width:{{ sell_pct }}%;">{{ sell_pct }}%</div>{% endif %}
-      </div>
-      <span class="sentiment-label" style="color:var(--red);">{{ sell_count }} Verkäufe </span>
-    </div>
-    {% endif %}
-
-    <!-- Metric Cards -->
-    {% if insider.has_summary or total_trades > 0 %}
-    <div class="grid-4" style="gap:12px;margin-bottom:12px;">
-      <div class="metric-card"><div class="metric-label">Käufe</div><div class="metric-value" style="color:var(--green);">{{ buy_count }}</div></div>
-      <div class="metric-card"><div class="metric-label">Verkäufe</div><div class="metric-value" style="color:var(--red);">{{ sell_count }}</div></div>
-      <div class="metric-card"><div class="metric-label">Netto-Aktien</div><div class="metric-value">{{ "{:,}".format(insider.net_shares).replace(",", ".") }}</div></div>
+    {% if sec_insider %}
+    <h5 style="margin-bottom:8px;">Offene Marktgeschäfte (SEC Form 4, 6 Monate bis {{ sec_insider.datenstand.strftime('%d.%m.%Y') }})</h5>
+    <div class="grid-3" style="gap:12px;margin-bottom:12px;">
+      <div class="metric-card"><div class="metric-label">Käufer (Personen)</div><div class="metric-value" style="color:var(--green);">{{ sec_insider.kaeufer }}</div></div>
+      <div class="metric-card"><div class="metric-label">Verkäufer (Personen)</div><div class="metric-value" style="color:var(--red);">{{ sec_insider.verkaeufer }}</div></div>
       <div class="metric-card"><div class="metric-label">Insider-Anteil</div><div class="metric-value">{{ "%.2f %%"|format(insider.insider_pct) if insider.insider_pct else "—" }}</div></div>
     </div>
-
-    {% if buy_count > sell_count and insider.net_shares > 0 %}
-    <div class="alert alert-success">Netto-Käufe: Insider kaufen mehr als sie verkaufen.</div>
-    {% elif sell_count > buy_count and insider.net_shares < 0 %}
-    <div class="alert alert-warning">Netto-Verkäufe durch Insider.</div>
-    {% endif %}
     {% else %}
-    <div class="alert alert-info">Keine aggregierten Insider-Daten verfügbar.</div>
+    <div class="alert alert-info">Keine SEC-Insiderdaten: kein US-Emittent oder keine Ticker-Zuordnung hinterlegt.</div>
     {% endif %}
 
     {% if insider.institutional_pct %}

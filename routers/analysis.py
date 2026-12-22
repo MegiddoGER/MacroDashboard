@@ -420,6 +420,10 @@ def _build_analysis_context(raw_input: str, time_filter: str) -> dict | str:
     def _fetch_insider():
         return get_insider_institutional(ticker)
 
+    def _fetch_sec_insider():
+        from services.insider import anzeige_laden
+        return anzeige_laden(ticker)
+
     def _fetch_analyst():
         return get_analyst_consensus(ticker)
 
@@ -520,6 +524,7 @@ def _build_analysis_context(raw_input: str, time_filter: str) -> dict | str:
     # Run all independent service calls in parallel
     task_map = {
         "dcf": _fetch_dcf,
+        "sec_insider": _fetch_sec_insider,
         "balance": _fetch_balance,
         "margins": _fetch_margins,
         "peers": _fetch_peers,
@@ -544,6 +549,8 @@ def _build_analysis_context(raw_input: str, time_filter: str) -> dict | str:
             try:
                 results_map[key] = future.result()
             except Exception:
+                logger.warning("Analyse %s: Baustein %s fehlt.", ticker, key,
+                               exc_info=True)
                 results_map[key] = None
 
     # Unpack parallel results
@@ -763,6 +770,7 @@ def _build_analysis_context(raw_input: str, time_filter: str) -> dict | str:
         "fin_data": fin_data,
         "sweeps": sweeps,
         "smc_data": smc_data,
+        "sec_insider": results_map.get("sec_insider"),
         "swing": swing,
         "flow": flow,
         "dcf": dcf,
@@ -906,6 +914,20 @@ async def analysis_position_load(
     )
 
 
+def _stop_historie(position_id: str | None) -> dict:
+    """Einstiegs- und vorheriger Stop; leer ohne gespeicherte Position."""
+    if not position_id:
+        return {}
+    try:
+        from services.watchlist import initialer_stop, vorheriger_stop
+        return {"initial_stop": initialer_stop(position_id),
+                "previous_stop": vorheriger_stop(position_id)}
+    except Exception:
+        logger.warning("Stop-Historie für Position %s nicht lesbar.",
+                       position_id, exc_info=True)
+        return {}
+
+
 def _build_position_analysis_context(
     raw_ticker: str,
     buy_date: str,
@@ -1027,14 +1049,8 @@ def _build_position_analysis_context(
     # Stop-Historie (P3-01). Erst damit sind R-Multiple und die Prüfung auf
     # gelockerte Stops überhaupt berechenbar — die Positionstabelle kennt nur
     # den aktuellen Stop, ein nachgezogener überschreibt den ursprünglichen.
-    if position_id:
-        try:
-            from services.watchlist import initialer_stop, vorheriger_stop
-            pos_data["initial_stop"] = initialer_stop(position_id)
-            pos_data["previous_stop"] = vorheriger_stop(position_id)
-        except Exception:
-            logger.warning("Stop-Historie für Position %s nicht lesbar.",
-                           position_id, exc_info=True)
+    pos_data["position_id"] = position_id
+    pos_data.update(_stop_historie(position_id))
 
     # ── Scoring (bestehende Engine wiederverwenden) ─────────────
     sum_data = {}
@@ -1181,6 +1197,7 @@ async def position_recommendation_rerender(
     rec_holding_days: int = Query(0),
     rec_total_invested: float = Query(0),
     rec_current_value: float = Query(0),
+    rec_position_id: str = Query(""),
 ):
     import asyncio
     templates = request.app.state.templates
@@ -1204,6 +1221,7 @@ async def position_recommendation_rerender(
             "holding_days": rec_holding_days,
             "total_invested": rec_total_invested,
             "current_value": rec_current_value,
+            **_stop_historie(rec_position_id),
         }
 
         # Re-score mit neuem Volume Modifier

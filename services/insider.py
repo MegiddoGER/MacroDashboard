@@ -621,6 +621,21 @@ def anzeige_kennzahl(db: Session, ticker: str) -> Optional[dict]:
     }
 
 
+def anzeige_laden(ticker: str) -> Optional[dict]:
+    """`anzeige_kennzahl` mit eigener Sitzung, über die Ticker-Zuordnung.
+
+    Die Seite löst MSFT zur Xetra-Notierung MSF.DE auf; die SEC-Tabelle kennt
+    nur den US-Ticker.
+    """
+    from database import get_session
+    from services.ticker_zuordnung import us_ticker_fuer
+    db = get_session()
+    try:
+        return anzeige_kennzahl(db, us_ticker_fuer(db, ticker) or ticker)
+    finally:
+        db.close()
+
+
 # ---------------------------------------------------------------------------
 # Kommandozeile
 # ---------------------------------------------------------------------------

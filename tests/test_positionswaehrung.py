@@ -84,3 +84,14 @@ def test_positionsseite_rechnet_durchgehend_in_eur(monkeypatch):
     sma20 = usd["Close"].rolling(20).mean().iloc[-1]
     assert pos["sma20_dist"] == pytest.approx((kurs_usd / sma20 - 1) * 100, abs=0.02)
     assert uebergeben["hist"]["Close"].iloc[-1] == pytest.approx(kurs_usd * FX)
+
+
+def test_neuberechnung_kennt_die_stop_historie(monkeypatch):
+    """P4: ohne Einstiegs-Stop verschwand das R-Multiple beim Wechsel der
+    Positionsgröße, obwohl sich an der Position nichts geändert hatte."""
+    from services import watchlist
+    monkeypatch.setattr(watchlist, "initialer_stop", lambda p: 90.0)
+    monkeypatch.setattr(watchlist, "vorheriger_stop", lambda p: 95.0)
+    assert analysis._stop_historie("abc") == {
+        "initial_stop": 90.0, "previous_stop": 95.0}
+    assert analysis._stop_historie("") == {}
