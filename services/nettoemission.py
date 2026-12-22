@@ -477,6 +477,17 @@ def faellige_ticker(db: Session, heute: date) -> list[str]:
             .order_by(NettoemissionKennzahl.ticker)]
 
 
+def naechste_portion(faellig: list[str], nach: str,
+                     limit: int) -> tuple[list[str], str]:
+    """Die naechsten Ticker hinter `nach` und der neue Merker.
+
+    Ein leerer Merker heisst: die Runde ist durch.
+    """
+    rest = [t for t in faellig if t > nach]
+    portion = rest[:limit]
+    return portion, (portion[-1] if len(rest) > limit else "")
+
+
 def cli(auffrischen: bool = False) -> None:
     """Bestandsaufbau ueber das erweiterte Universum (Auftrag C).
 

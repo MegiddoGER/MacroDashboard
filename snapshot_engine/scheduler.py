@@ -16,9 +16,11 @@ Drei Jobs auf einem gemeinsamen AsyncIOScheduler:
      ihn weiter. Bewusst intervallgesteuert statt als ein langer Lauf: so
      bleibt der Fortschritt in der DB und übersteht einen Neustart der App.
 
-  3. SEC-Insiderdaten (Intervall)
-     Lädt ein neues Quartal nach, sobald die SEC es veröffentlicht. Fragt
-     höchstens einmal am Tag und nie neben dem Abendlauf.
+  3. SEC-Daten (Intervall)
+     Insidergeschäfte: ein neues Quartal, sobald die SEC es veröffentlicht;
+     fragt höchstens einmal am Tag. Nettoemission: wöchentlich eine Runde über
+     die Firmen mit möglichem neuen Jahresabschluss, in stündlichen Portionen.
+     Beides nie neben dem Abendlauf.
 
 Daraus folgt die Arbeitsteilung: die HISTORISCHE Reihe wächst unabhängig von
 der Uhrzeit weiter, weil der Replay sein Fenster am Stichtag abschneidet und
@@ -56,7 +58,10 @@ DRAIN_OUTCOME_LIMIT = 300           # Outcomes je Drain-Tick
 BERLIN = ZoneInfo("Europe/Berlin")
 GATING_LETZTER_LAUF_KEY = "gating_letzter_lauf"   # Setting: ISO-Datum (Berlin)
 INSIDER_LETZTE_PRUEFUNG_KEY = "insider_letzte_pruefung"   # Setting: ISO-Datum
-INSIDER_INTERVALL_MINUTEN = 60
+NETTOEMISSION_LETZTE_RUNDE_KEY = "nettoemission_letzte_runde"   # ISO-Datum
+NETTOEMISSION_MERKER_KEY = "nettoemission_merker"   # letzter geprüfter Ticker
+NETTOEMISSION_PORTION = 100         # je Lauf rund drei Minuten
+SEC_INTERVALL_MINUTEN = 60
 NACHHOLEN_VERZOEGERUNG_S = 60       # App erst fertig starten lassen
 
 _scheduler: AsyncIOScheduler | None = None
@@ -165,37 +170,82 @@ def _drain_job():
 
 
 # ---------------------------------------------------------------------------
-# Job 3 — SEC-Insiderdaten
+# Job 3 — SEC-Daten (Insidergeschäfte, Nettoemission)
 # ---------------------------------------------------------------------------
 
-def insider_pruefung_faellig(jetzt: datetime, letzte: Optional[str],
-                             queue_offen: int,
-                             uhrzeit: str = TAEGLICHER_LAUF_UHRZEIT) -> bool:
-    """Darf jetzt nach einem neuen Quartal gefragt werden?
+def sec_abruf_faellig(jetzt: datetime, letzte: Optional[str],
+                      queue_offen: int, abstand_tage: int = 1,
+                      uhrzeit: str = TAEGLICHER_LAUF_UHRZEIT) -> bool:
+    """Darf jetzt bei der SEC nachgeladen werden?
 
-    Einmal je Kalendertag und nicht, solange der Abendlauf ansteht oder
-    arbeitet: ein Quartal schreibt tausende Zeilen in einem Zug, und SQLite
-    kennt nur einen Schreiber. LIVE-Snapshots haben Vorrang.
+    Frühestens `abstand_tage` Kalendertage nach `letzte` und nicht, solange
+    der Abendlauf ansteht oder arbeitet: ein Quartal schreibt tausende Zeilen
+    in einem Zug, und SQLite kennt nur einen Schreiber. LIVE-Snapshots haben
+    Vorrang.
     """
-    if letzte == jetzt.date().isoformat() or queue_offen:
+    if queue_offen:
+        return False
+    if letzte and (jetzt.date() - date.fromisoformat(letzte)).days < abstand_tage:
         return False
     lauf = datetime.combine(jetzt.date(), _lauf_uhrzeit(uhrzeit), jetzt.tzinfo)
     return not lauf - timedelta(hours=1) <= jetzt <= lauf + timedelta(hours=1)
 
 
-def _insider_job():
+def _queue_offen(session) -> int:
+    from snapshot_engine.models import BackfillStatus, SignalLiveQueue
+    return session.query(SignalLiveQueue).filter(
+        SignalLiveQueue.status.in_([BackfillStatus.AUSSTEHEND,
+                                    BackfillStatus.LAEUFT])).count()
+
+
+def _sec_job():
+    """Beide SEC-Bestände nacheinander, damit nur einer schreibt."""
+    _insider_auffrischen()
+    _nettoemission_auffrischen()
+
+
+def _nettoemission_auffrischen():
+    """Eine Portion der laufenden Runde; der Score hängt an diesen Daten."""
+    session = get_session()
+    try:
+        from services.nettoemission import (
+            faellige_ticker, naechste_portion, nettoemission_backfill,
+        )
+        jetzt = datetime.now(BERLIN)
+        if not sec_abruf_faellig(jetzt, get_setting(NETTOEMISSION_LETZTE_RUNDE_KEY),
+                                 _queue_offen(session), abstand_tage=7):
+            return
+        portion, merker = naechste_portion(
+            faellige_ticker(session, jetzt.date()),
+            get_setting(NETTOEMISSION_MERKER_KEY) or "", NETTOEMISSION_PORTION)
+        # Vor dem Abruf gemerkt: eine Portion, die scheitert, hält die Runde
+        # nicht auf und kommt in der nächsten wieder.
+        set_setting(NETTOEMISSION_MERKER_KEY, merker)
+        if not merker:
+            set_setting(NETTOEMISSION_LETZTE_RUNDE_KEY, jetzt.date().isoformat())
+        if portion:
+            ergebnis = nettoemission_backfill(
+                session, portion, ueberspringen_wenn_vorhanden=False)
+            logger.info("Nettoemission: %d Firmen geprüft, %d neue Kennzahlen%s.",
+                        len(portion), ergebnis["neu"],
+                        "" if merker else ", Runde fertig")
+    except Exception as e:
+        logger.error("Auffrischung der Nettoemission fehlgeschlagen: %s", e,
+                     exc_info=True)
+    finally:
+        session.close()
+
+
+def _insider_auffrischen():
     """Lädt neu veröffentlichte SEC-Quartale nach."""
     session = get_session()
     try:
         from services.insider import auffrischen
-        from snapshot_engine.models import BackfillStatus, SignalLiveQueue
 
-        offen = session.query(SignalLiveQueue).filter(
-            SignalLiveQueue.status.in_([BackfillStatus.AUSSTEHEND,
-                                        BackfillStatus.LAEUFT])).count()
         jetzt = datetime.now(BERLIN)
-        if not insider_pruefung_faellig(
-                jetzt, get_setting(INSIDER_LETZTE_PRUEFUNG_KEY), offen):
+        if not sec_abruf_faellig(
+                jetzt, get_setting(INSIDER_LETZTE_PRUEFUNG_KEY),
+                _queue_offen(session)):
             return
         # Vor dem Abruf gemerkt: ein Fehler soll nicht stündlich wiederkehren.
         set_setting(INSIDER_LETZTE_PRUEFUNG_KEY, jetzt.date().isoformat())
@@ -268,10 +318,10 @@ def scheduler_starten():
     )
 
     _scheduler.add_job(
-        _insider_job,
-        trigger=IntervalTrigger(minutes=INSIDER_INTERVALL_MINUTEN),
-        id="sec_insider",
-        name="SEC-Insiderdaten auffrischen",
+        _sec_job,
+        trigger=IntervalTrigger(minutes=SEC_INTERVALL_MINUTEN),
+        id="sec_daten",
+        name="SEC-Daten auffrischen",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

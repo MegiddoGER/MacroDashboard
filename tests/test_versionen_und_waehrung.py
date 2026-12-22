@@ -14,14 +14,14 @@ from sqlalchemy.orm import sessionmaker
 
 from database import Base, InsiderGeschaeft, NettoemissionKennzahl
 from services import forex, insider, watchlist
-from services.nettoemission import faellige_ticker
+from services.nettoemission import faellige_ticker, naechste_portion
 from snapshot_engine.auswertung import (
     auf_version_begrenzen, kennzahlen_berechnen, versionen_ermitteln,
 )
 from snapshot_engine.models import (
     AnalyseModus, AnalyseSnapshot, AnalyseSnapshotOutcome, Datenmodus,
 )
-from snapshot_engine.scheduler import BERLIN, insider_pruefung_faellig
+from snapshot_engine.scheduler import BERLIN, sec_abruf_faellig
 
 
 @pytest.fixture
@@ -156,7 +156,44 @@ def test_ohne_bestand_kein_automatischer_erstaufbau(db):
 ])
 def test_insider_pruefung_weicht_dem_abendlauf_aus(uhrzeit, letzte, offen, erwartet):
     jetzt = datetime(2026, 12, 22, *uhrzeit, tzinfo=BERLIN)
-    assert insider_pruefung_faellig(jetzt, letzte, offen, "18:30") is erwartet
+    assert sec_abruf_faellig(jetzt, letzte, offen, uhrzeit="18:30") is erwartet
+
+
+@pytest.mark.parametrize("letzte, erwartet", [
+    (None, True), ("2026-12-16", False), ("2026-12-15", True)])
+def test_nettoemission_beginnt_woechentlich_eine_runde(letzte, erwartet):
+    jetzt = datetime(2026, 12, 22, 9, 0, tzinfo=BERLIN)
+    assert sec_abruf_faellig(jetzt, letzte, 0, 7, "18:30") is erwartet
+
+
+def test_runde_in_portionen_ohne_luecke_und_mit_ende():
+    faellig, merker, gesehen = list("ABCDE"), "", []
+    while True:
+        portion, merker = naechste_portion(faellig, merker, 2)
+        gesehen += portion
+        if not merker:
+            break
+        faellig = [t for t in faellig if t != portion[0]]   # frisch geladen
+    assert gesehen == list("ABCDE")
+    assert naechste_portion([], "", 2) == ([], "")
+
+
+def test_sec_job_laedt_portion_und_merkt_sich_den_stand(db, monkeypatch):
+    from services import nettoemission
+    from snapshot_engine import scheduler
+    werte, geladen = {}, []
+    monkeypatch.setattr(scheduler, "get_session", lambda: db)
+    monkeypatch.setattr(scheduler, "get_setting", werte.get)
+    monkeypatch.setattr(scheduler, "set_setting", werte.__setitem__)
+    monkeypatch.setattr(scheduler, "sec_abruf_faellig",
+                        lambda j, letzte, *a, **k: letzte is None)
+    monkeypatch.setattr(scheduler, "NETTOEMISSION_PORTION", 2)
+    monkeypatch.setattr(nettoemission, "faellige_ticker", lambda *a: list("ABC"))
+    monkeypatch.setattr(nettoemission, "nettoemission_backfill",
+                        lambda s, t, **k: geladen.append(t) or {"neu": 0})
+    for _ in range(3):
+        scheduler._nettoemission_auffrischen()
+    assert geladen == [["A", "B"], ["C"]]      # der dritte Lauf ist gesperrt
 
 
 def test_nettoemission_fragt_nur_faellige_ticker_ab(db):
