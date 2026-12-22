@@ -730,27 +730,29 @@ def calc_technical_summary(stats: dict, hist: pd.DataFrame, info: dict | None = 
         if abs(dist_eql) < 3:
             micro += f" EQL-Risiko bei {nearest_eql:,.2f} ({dist_eql:+.1f}%)."
 
-    # ── Actionable-Text (Handlungsempfehlung) ─────────────────────────
+    # ── Einordnung ────────────────────────────────────────────────────
+    # Beschreibend, keine Handelsanweisung: die Confidence trennt gegen den
+    # Markt nicht (CONTEXT §2m, Audit A9).
     confidence = result.confidence
     poc_bullish = signals.get("poc_bullish", False)
     fundamental_context = " ".join(result.fundamental_text_parts) if result.fundamental_text_parts else ""
 
     if confidence >= 75 and not rsi_overbought:
-        action = "Starkes Setup. Entry bei Pullback auf SMA 20 oder VWAP, SL unter letztem Swing-Tief."
+        action = "Fast alle Indikatoren zeigen aufwärts. Das beschreibt den Trend, nicht seine Fortsetzung."
     elif confidence >= 60 and not rsi_overbought:
-        action = "Attraktives Trendfolge-Setup. Rücksetzer an SMA 20/VWAP als Entry nutzen."
+        action = "Die Mehrheit der Indikatoren zeigt aufwärts."
     elif confidence >= 55 and rsi_overbought:
-        action = "Trend intakt, aber überkauft. Gewinne sichern, auf Pullback zum Support warten."
+        action = "Aufwärtstrend, kurzfristig überkauft (RSI > 70)."
     elif rsi_oversold and poc_bullish:
-        action = "Antizyklischer Einstieg möglich: Überverkauft + Stabilisierung über POC. Enger SL."
+        action = "Überverkauft (RSI < 30), der Kurs hält sich über dem volumenstärksten Bereich (POC)."
     elif confidence <= 20:
-        action = "Kein Setup. Technisch und fundamental schwach — Abstand halten."
+        action = "Fast alle Indikatoren zeigen abwärts."
     elif confidence <= 30:
-        action = "Falling Knife. Erst bei höheren Hochs + steigendem OBV wieder interessant."
+        action = "Die Mehrheit der Indikatoren zeigt abwärts."
     elif trend_macro_bullish and cross_bearish:
-        action = "Korrektur abwarten. Entry erst bei Rückkehr über SMA 50."
+        action = "Korrektur im Aufwärtstrend: Kurs über SMA 200, SMA 20 unter SMA 50."
     else:
-        action = "Unklare Lage. Auf Trendbestätigung (Ausbruch über VWAP/POC) warten."
+        action = "Die Indikatoren widersprechen sich, keine klare Richtung."
 
     if fundamental_context:
         action += " Fundamental: " + fundamental_context

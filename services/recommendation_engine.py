@@ -160,6 +160,22 @@ def generate_recommendation(
         next_actions.append("Investmentthese überprüfen")
         next_actions.append("Stop-Loss auf aktuelles Niveau anpassen")
 
+    # ── 4b. EXIT REVIEW (Kurs unter SMA 50 und SMA 200) ──────────
+    # Ohne diesen Zweig fiel der höchste Warnstand auf eine mildere Empfehlung
+    # durch als der mittlere (Audit P1).
+    elif mode == AnalysisMode.EXIT_REVIEW:
+        rec.primary = RecommendationType.EXIT_REVIEW
+        rec.alternative = RecommendationType.HOLD_BUT_REDUCE_RISK
+        rec.status = "EXIT_REVIEW"
+        rec.confidence = 0.45
+        rec.summary = ("Kurs unter SMA 50 und SMA 200: mittel- und langfristiger "
+                       "Trend sind gebrochen. Ausstieg oder Verkleinerung prüfen.")
+        next_actions.append("Exit-Strategie definieren")
+        if suggested_stop:
+            next_actions.append(f"Stop bei {suggested_stop:.2f} EUR prüfen")
+        forbidden_actions.append("Nachkaufen ohne neue These")
+        warnings_list.append("Kurs unter SMA 50 und SMA 200")
+
     # ── 5. PROFIT PROTECTION (by warning score) ──────────────────
     elif state.profit_protection_mode and in_profit:
         rec.primary = RecommendationType.PROFIT_PROTECTION_MODE

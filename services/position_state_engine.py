@@ -95,8 +95,6 @@ def determine_position_state(
     tech_warnings = 0
 
     macd_bearish = signals.get("macd_bearish", False)
-    obv_bullish = signals.get("obv_bullish", False)
-    vwap_bullish = signals.get("vwap_bullish", False)
     trend_macro_bullish = signals.get("trend_macro_bullish", False)
     cross_bullish = signals.get("cross_bullish", False)
     sma20_val = signals.get("sma20_val")
@@ -104,13 +102,13 @@ def determine_position_state(
     sma200_val = signals.get("sma200_val")
     current = signals.get("current_price", current_price)
 
-    if macd_bearish:
-        tech_warnings += 1
-    if not obv_bullish and signals.get("obv_bullish") is not None:
-        tech_warnings += 1
-    if not vwap_bullish and signals.get("vwap_bullish") is not None:
-        tech_warnings += 1
-    if current and sma20_val and current < sma20_val:
+    # MACD, OBV, VWMA und SMA 20 messen dieselbe kurzfristige Schwäche und
+    # zählen deshalb zusammen einen Punkt. Einzeln addiert brachte schon ein
+    # gewöhnlicher Rücksetzer im intakten Aufwärtstrend sechs Punkte (Audit P1).
+    if (macd_bearish
+            or signals.get("obv_bullish") is False
+            or signals.get("vwap_bullish") is False
+            or (current and sma20_val and current < sma20_val)):
         tech_warnings += 1
     if current and sma50_val and current < sma50_val:
         tech_warnings += 2

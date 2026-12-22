@@ -342,3 +342,58 @@ def test_target_quality_red_overall_good():
     assert scores.overall > 50  # Overal may be good due to trend/momentum
     assert scores.has_critical_warning is True # Because target reached is a hard validation event
 
+
+# ---------------------------------------------------------------------------
+# P1 — mehr Warnungen dürfen keinen milderen Rat ergeben
+# ---------------------------------------------------------------------------
+
+def _empfehlung(pnl_pct, kurs, sma20, sma50, sma200, schwach):
+    """Einstieg 100; `schwach` schaltet MACD, OBV und VWMA auf bearisch."""
+    val = validate_target_stop(side=PositionSide.LONG, current_price=kurs,
+                               entry_price=100.0, take_profit=None,
+                               active_stop=None)
+    signals = {"current_price": kurs, "sma20_val": sma20, "sma50_val": sma50,
+               "sma200_val": sma200, "macd_bearish": schwach,
+               "obv_bullish": not schwach, "vwap_bullish": not schwach,
+               "trend_macro_bullish": kurs > sma200}
+    state = determine_position_state(PositionSide.LONG, pnl_pct, val, signals)
+    metrics = calc_position_metrics(PositionSide.LONG, 100.0, kurs, 10)
+    rec = generate_recommendation(
+        state.mode, state, val, metrics,
+        calc_position_scores(signals, {}, val, metrics), signals, [],
+        assess_data_quality({}, signals), suggested_stop=kurs * 0.95)
+    return state, rec
+
+
+@pytest.mark.parametrize("pnl_pct,kurs", [(8.0, 108.0), (-10.0, 90.0)])
+def test_alle_warnungen_fuehren_zur_exit_pruefung(pnl_pct, kurs):
+    """Vorher: "Trailing Stop empfohlen" bzw. "Keine klare Empfehlung"."""
+    _, rec = _empfehlung(pnl_pct, kurs, kurs + 5, kurs + 10, kurs + 15, True)
+    assert rec.primary == RecommendationType.EXIT_REVIEW
+
+
+def test_ruecksetzer_im_aufwaertstrend_ist_keine_exit_pruefung():
+    """Unter SMA 50, über SMA 200: drei Punkte statt früher sechs."""
+    state, rec = _empfehlung(8.0, 108.0, 112.0, 110.0, 95.0, True)
+    assert state.technical_warning_score == 3
+    assert rec.primary == RecommendationType.PROFIT_PROTECTION_MODE
+
+
+def test_kurzfristige_schwaeche_zaehlt_einmal():
+    state, rec = _empfehlung(8.0, 108.0, 112.0, 104.0, 95.0, True)
+    assert state.technical_warning_score == 1
+    assert rec.primary == RecommendationType.NORMAL_HOLD
+
+
+# ---------------------------------------------------------------------------
+# P2 — Ziel ab dem aktuellen Kurs
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("seite,kurs,stop,ziel", [
+    (PositionSide.LONG, 112.0, 97.0, 142.0),    # vorher 106, unter dem Kurs
+    (PositionSide.SHORT, 88.0, 103.0, 58.0),    # gespiegelt, vorher 94
+])
+def test_take_profit_liegt_jenseits_des_kurses(seite, kurs, stop, ziel):
+    from services.trailing_stop_engine import calculate_suggested_take_profit
+    assert calculate_suggested_take_profit(
+        kurs, 100.0, stop, 2.0, side=seite) == ziel

@@ -300,7 +300,8 @@ def calculate_suggested_take_profit(
     """Berechnet einen empfohlenen Take-Profit basierend auf CRV und ATR.
     
     Ansatz:
-    1. Berechne das Risiko (Einstieg - Stop).
+    1. Berechne das Risiko ab heute (Kurs - Stop). Ab dem Einstieg gerechnet
+       konnte das Ziel unter dem aktuellen Kurs liegen (Audit P2).
     2. Wenn ein Risiko existiert, wende das gewünschte CRV an (z.B. 1:2).
     3. Wenn kein Risiko existiert (z.B. Stop im Gewinn) oder kein Stop, nutze +3x ATR.
     """
@@ -312,11 +313,11 @@ def calculate_suggested_take_profit(
     # 1. Risikobasierter Ansatz (CRV)
     if suggested_stop and entry_price > 0:
         if side == PositionSide.LONG and suggested_stop < entry_price:
-            risk = entry_price - suggested_stop
-            tp = entry_price + (risk * risk_reward_ratio)
+            risk = current_price - suggested_stop
+            tp = current_price + (risk * risk_reward_ratio)
         elif side == PositionSide.SHORT and suggested_stop > entry_price:
-            risk = suggested_stop - entry_price
-            tp = entry_price - (risk * risk_reward_ratio)
+            risk = suggested_stop - current_price
+            tp = current_price - (risk * risk_reward_ratio)
 
     # 2. Volatilitätsbasierter Ansatz (ATR-Projektion), falls Risiko <= 0 oder nicht anwendbar
     if tp is None and atr_val and atr_val > 0:
