@@ -63,7 +63,11 @@ def get_rate_to_eur(currency: str) -> float:
         get_rate_to_eur("GBP") → 1.16  (1 GBP = 1.16 EUR)
 
     Cached für 1 Stunde. Fallback auf statische Rates bei Fehler.
+    Untereinheiten ("GBp") nur in Yahoos Schreibweise: nach .upper() ist Pence
+    nicht mehr von Pfund zu unterscheiden.
     """
+    if currency in _UNTEREINHEITEN:
+        return get_rate_to_eur(_UNTEREINHEITEN[currency]) / 100
     currency = currency.upper().strip()
 
     rate = get_live_rate_to_eur(currency)
@@ -123,6 +127,22 @@ def umrechnungsfaktor(von: str | None, nach: str | None) -> float | None:
     if kurs_von is None or kurs_nach is None:
         return None
     return faktor * kurs_von / kurs_nach
+
+
+def kurse_umrechnen(hist, faktor: float):
+    """Kopie einer OHLCV-Reihe mit umgerechneten Preisen, Volumen unverändert."""
+    kopie = hist.copy()
+    spalten = [s for s in ("Open", "High", "Low", "Close") if s in kopie.columns]
+    kopie[spalten] = kopie[spalten] * faktor
+    return kopie
+
+
+def dcf_umrechnen(dcf: dict | None, faktor: float) -> dict | None:
+    """DCF-Ergebnis mit umgerechneten Kursfeldern; Prozentwerte bleiben."""
+    if not dcf:
+        return dcf
+    felder = ("fair_value", "fair_value_low", "fair_value_high", "current_price")
+    return {**dcf, **{f: round(dcf[f] * faktor, 2) for f in felder}}
 
 
 def _fetch_rate(currency: str) -> float | None:

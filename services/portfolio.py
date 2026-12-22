@@ -141,7 +141,7 @@ def calc_equity_curve(current_prices: dict[str, float] | None = None) -> pd.Data
                 
                 # BUG #4 Fix: EUR Konvertierung für historische Kurse
                 try:
-                    currency = (tk.info.get("currency") or "USD").upper()
+                    currency = tk.info.get("currency") or "USD"
                 except:
                     currency = "EUR" if t.endswith(".DE") else "USD"
                     
@@ -189,7 +189,7 @@ def calc_equity_curve(current_prices: dict[str, float] | None = None) -> pd.Data
         # BUG #4/2 Fix: EUR Konvertierung für den Kaufpreis
         try:
             tk = yf.Ticker(ticker)
-            currency = (tk.info.get("currency") or "USD").upper()
+            currency = tk.info.get("currency") or "USD"
         except Exception:
             currency = "EUR" if ticker.endswith(".DE") else "USD"
             

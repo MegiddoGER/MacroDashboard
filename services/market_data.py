@@ -42,7 +42,7 @@ def get_quote(ticker: str) -> dict | None:
         # Währung ermitteln und umrechnen
         try:
             info = tk.info or {}
-            currency = (info.get("currency") or "USD").upper()
+            currency = info.get("currency") or "USD"
         except Exception:
             currency = "EUR" if ticker.endswith(".DE") else "USD"
             
@@ -118,7 +118,7 @@ def get_multi_quotes(tickers: list[str]) -> pd.DataFrame | None:
             # Währung ermitteln und nach EUR konvertieren
             try:
                 tk_info = yf.Ticker(t).info
-                currency = (tk_info.get("currency") or "USD").upper() if tk_info else "USD"
+                currency = (tk_info.get("currency") or "USD") if tk_info else "USD"
             except Exception:
                 currency = "EUR" if t.endswith(".DE") else "USD"
             current_eur = convert_to_eur(current, currency)
@@ -231,7 +231,7 @@ def get_stock_details(ticker: str) -> dict | None:
             return None
 
         # ── Währung erkennen und FX-Rate holen ──
-        currency = (info.get("currency") or "USD").upper()
+        currency = info.get("currency") or "USD"
         fx_rate = get_rate_to_eur(currency)
         is_eur = currency == "EUR"
 
@@ -274,7 +274,9 @@ def get_stock_details(ticker: str) -> dict | None:
 
         # Market Cap nach EUR konvertieren
         market_cap_raw = info.get("marketCap", None)
-        market_cap_eur = _to_eur(market_cap_raw) if market_cap_raw else None
+        # Yahoo gibt sie auch bei Pence-Kursen in Pfund an.
+        market_cap_eur = (round(market_cap_raw * get_rate_to_eur(currency.upper()), 2)
+                          if market_cap_raw else None)
 
         stats = {
             # Preise — bereits in EUR konvertiert

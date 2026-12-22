@@ -42,6 +42,7 @@ from services.fundamental import (
     get_sector_peers, calc_dividend_analysis, get_insider_institutional,
     get_analyst_consensus,
 )
+from services.forex import dcf_umrechnen, kurse_umrechnen
 from services.position_analysis import generate_position_relevance
 from charts import fig_to_json
 
@@ -714,11 +715,13 @@ def _build_analysis_context(raw_input: str, time_filter: str) -> dict | str:
     except Exception:
         pass
 
-    # ATR + Position Sizing defaults
+    # ATR + Position Sizing defaults, in EUR wie stats["current_price"] (A6)
+    fx_rate = stats.get("fx_rate") or 1.0
+    dcf = dcf_umrechnen(dcf, fx_rate)
     atr_val = None
     try:
         atr_series = calc_atr(hist["High"], hist["Low"], hist["Close"], 14)
-        atr_val = float(atr_series.dropna().iloc[-1]) if not atr_series.dropna().empty else None
+        atr_val = float(atr_series.dropna().iloc[-1]) * fx_rate if not atr_series.dropna().empty else None
     except Exception:
         pass
 
@@ -941,7 +944,11 @@ def _build_position_analysis_context(
         return f"<div class='alert alert-danger'>Keine Daten für <b>{ticker}</b> gefunden.</div>"
 
     stats = details["stats"]
-    hist = details["hist_1y"]
+    # Kaufpreis, Stop und aktueller Kurs stehen auf dieser Seite in EUR, also
+    # auch jede Reihe, die mit ihnen verrechnet wird (Audit A6).
+    fx_rate = stats.get("fx_rate") or 1.0
+    hist = kurse_umrechnen(details["hist_1y"], fx_rate)
+    hist_score = kurse_umrechnen(details["hist_2y"], fx_rate)
     info_data = details.get("info", {})
     current_price = _safe_float(stats.get("current_price"), 0)
 
@@ -1032,7 +1039,7 @@ def _build_position_analysis_context(
     # ── Scoring (bestehende Engine wiederverwenden) ─────────────
     sum_data = {}
     try:
-        sum_data = calc_technical_summary(stats, details["hist_2y"], info=info_data, ticker=ticker)
+        sum_data = calc_technical_summary(stats, hist_score, info=info_data, ticker=ticker)
     except Exception:
         pass
 
@@ -1040,7 +1047,7 @@ def _build_position_analysis_context(
     dcf = None
     balance = None
     try:
-        dcf = calc_dcf_valuation(info_data)
+        dcf = dcf_umrechnen(calc_dcf_valuation(info_data), fx_rate)
     except Exception:
         pass
     try:
@@ -1064,7 +1071,7 @@ def _build_position_analysis_context(
     try:
         from services.scoring import calc_full_score
         from services.position_analysis import calc_position_analysis
-        score_result = calc_full_score(details["hist_2y"], info_data, ticker)
+        score_result = calc_full_score(hist_score, info_data, ticker)
         if score_result:
             v2_result = calc_position_analysis(
                 score_result, pos_data, dcf_data=dcf,
@@ -1122,7 +1129,7 @@ def _build_position_analysis_context(
                     position_snapshot_erfassen(
                         session, ticker, position_analysis,
                         # Originalwährung, siehe Signal-Erfassung oben
-                        kurs=float(hist["Close"].dropna().iloc[-1]),
+                        kurs=float(details["hist_1y"]["Close"].dropna().iloc[-1]),
                     )
             finally:
                 session.close()
@@ -1205,16 +1212,18 @@ async def position_recommendation_rerender(
             if not details:
                 return "<div class='alert alert-danger'>Keine Daten verfügbar.</div>"
 
-            hist = details["hist_1y"]
+            fx_rate = details["stats"].get("fx_rate") or 1.0
+            hist = kurse_umrechnen(details["hist_1y"], fx_rate)
+            hist_score = kurse_umrechnen(details["hist_2y"], fx_rate)
             info_data = details.get("info", {})
 
             from services.scoring import calc_full_score
             from services.position_analysis import calc_position_analysis
-            score_result = calc_full_score(details["hist_2y"], info_data, ticker)
+            score_result = calc_full_score(hist_score, info_data, ticker)
             if score_result:
                 dcf = balance = None
                 try:
-                    dcf = calc_dcf_valuation(info_data)
+                    dcf = dcf_umrechnen(calc_dcf_valuation(info_data), fx_rate)
                     balance = calc_balance_sheet_quality(info_data)
                 except Exception:
                     logger.warning("Bewertung für %s nicht berechenbar.",
