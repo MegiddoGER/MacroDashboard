@@ -24,6 +24,13 @@ from snapshot_engine.snapshot_service import (  # noqa: E402
 
 BERLIN = ZoneInfo("Europe/Berlin")
 TAGE_RUECKBLICK = 14
+MIN_SNAPSHOTS_QUELLEN = 20     # darunter kann eine Quelle zufällig fehlen
+# Zeilen aus externen Quellen, die an jedem normalen LIVE-Tag vorkommen.
+QUELLEN_INDIKATOREN = (
+    "News Sentiment", "Earnings Surprise", "DCF Fair Value", "Bilanzqualität",
+    "Analysten-Konsens", "Dividende", "Insider-Sentiment",
+    "Institutioneller Anteil", "Kongress (Urgency)", "Nettoemission",
+)
 AUFHOLUNG_MAX_ALTER_TAGE = 9   # Erneuerung alle 7 Tage, plus Puffer
 
 
@@ -34,6 +41,26 @@ def _app_erreichbar() -> bool:
             return antwort.status == 200
     except OSError:
         return False
+
+
+def quellen_ausgefallen(db: sqlite3.Connection) -> dict:
+    """Quellen ohne eine einzige Zeile am letzten aussagekräftigen LIVE-Tag.
+
+    Ein stiller Ausfall steht sonst nirgends: die Snapshots entstehen weiter,
+    nur ohne den Indikator (News und Earnings, Oktober bis Dezember 2026).
+    """
+    tag = db.execute(
+        "SELECT date(snapshot_zeitpunkt) FROM analyse_snapshots "
+        "WHERE datenmodus = 'LIVE' GROUP BY 1 HAVING count(*) >= ? "
+        "ORDER BY 1 DESC LIMIT 1", (MIN_SNAPSHOTS_QUELLEN,)).fetchone()
+    if tag is None:
+        return {"tag": None, "fehlend": []}
+    da = {name for (name,) in db.execute(
+        "SELECT DISTINCT i.indikator_name FROM analyse_snapshot_indikatoren i "
+        "JOIN analyse_snapshots s ON s.id = i.snapshot_id "
+        "WHERE s.datenmodus = 'LIVE' AND s.snapshot_zeitpunkt >= ? "
+        "AND s.snapshot_zeitpunkt < date(?, '+1 day')", (tag[0], tag[0]))}
+    return {"tag": tag[0], "fehlend": [n for n in QUELLEN_INDIKATOREN if n not in da]}
 
 
 def _log_auffaelligkeiten(pfad: Path, zeilen: int = 400) -> list[str]:
@@ -104,6 +131,7 @@ def main() -> None:
             "SELECT substr(fehlermeldung, 1, 160), count(*), max(eingereiht_am) "
             "FROM signal_live_queue WHERE status = 'FEHLER' "
             "GROUP BY 1 ORDER BY 2 DESC LIMIT 5"),
+        "quellen_ausgefallen": quellen_ausgefallen(db),
         "outcomes_geparkt": dict(q(
             "SELECT s.datenmodus, count(*) FROM analyse_snapshot_outcomes o "
             "JOIN analyse_snapshots s ON s.id = o.snapshot_id "

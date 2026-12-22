@@ -26,6 +26,7 @@ what it returns.
 | `gating_heute_faellig` | Past `laufzeit` (Berlin) and the `gating_letzter_lauf` marker is before today | `false` |
 | `live_fehlende_tage` | Calendar days in the last 14 with zero LIVE snapshots | empty; LIVE runs every calendar day, weekends included. A single missed evening costs almost nothing: tickers still due are queued by the next run (checked 2026-12-18 for 11-29, 12-06, 12-09). Name it, but use `ACHTUNG` only for two or more days in a row. The count per day varies with the cadence; a low one (65 on 12-13) is not a fault |
 | `queue_offen` / `queue_fehler_haeufigste` | Live queue entries not done | `AUSSTEHEND` drains every 3 min. `FEHLER` matters only if `max(eingereiht_am)` is recent — 116 rows from 2026-08-30 (NOT NULL on `kurs_bei_snapshot`) are a known old leftover |
+| `quellen_ausgefallen` | External sources without a single row on the newest LIVE day with ≥ 20 snapshots (`tag`) | `fehlend` empty. Any entry is `ACHTUNG`: the feed is dead and every further LIVE day loses it for good. News and earnings were missing unnoticed from 2026-10-02 to 2026-12-22; for a `tag` up to 2026-12-22 those two are known and fixed |
 | `outcomes_geparkt` | Given up after 5 attempts | any value. It rises slowly whenever a company is taken over or delisted, because its prices end before the due date. Not a fault |
 | `outcomes_geparkt_trotz_kurs` | Tickers with parked outcomes although the ticker was still captured after the due date | empty. Any entry means audit fix L1 does not hold — report it, do not reset it |
 | `outcomes_ueberfaellig` | Unevaluated although the bar that scores them has closed (weekend due dates wait for Monday's close) | small (tens); hundreds that do not shrink while the app runs mean the drain job is not working |
@@ -79,6 +80,7 @@ Write `data/recap/<YYYY-MM-DD>.md` (Berlin date; overwrite if it exists), in Ger
 | Gating heute | … | … |
 | LIVE-Tage (14 T.) | n von 14, fehlend: … | … |
 | Historische Aufholung | Job #…, … | … |
+| Datenquellen (<tag>) | fehlend: … | … |
 | Outcomes geparkt | LIVE …, HIST …; trotz Kurs: … | … |
 | Outcomes überfällig | … (Vortag: …) | … |
 | Warteschlange | … | … |

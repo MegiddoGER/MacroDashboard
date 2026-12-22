@@ -39,6 +39,11 @@ from dataclasses import dataclass, field
 # Verfälschung, die die Signal-Engine aufdecken soll.
 #
 # Änderungshistorie:
+#   2.5.0 — Quartalsergebnisse zählen auch ohne Nachrichten. Yahoo hat die
+#           News-Adresse abgeschaltet, die yfinance bis 1.2.0 nutzte: vom
+#           2026-10-02 bis 2.4.0 fehlen News UND Earnings in allen
+#           LIVE-Zeilen. Mit yfinance 1.9.0 kommen sie wieder. Betrifft nur
+#           `sentiment`, also keine HISTORISCH-Zeilen.
 #   2.4.0 — DCF-Eingaben geprüft: Wachstum aus den Jahresabschlüssen statt aus
 #           einem Quartal, Beta auf 0,5–2,0 begrenzt. Fehlt eine Eingabe oder
 #           liegt das Ergebnis über +200 %, zählt der DCF nicht. Betrifft nur
@@ -86,7 +91,7 @@ from dataclasses import dataclass, field
 #           Stochastic ist unverändert bewertet, wird aber jetzt in signals und
 #           Checkliste geführt — messbar, ohne Score-Wirkung.
 #   1.0.0 — Stand bei Einführung der Versionierung.
-SCORE_VERSION = "2.4.0"
+SCORE_VERSION = "2.5.0"
 
 
 # ---------------------------------------------------------------------------
@@ -923,13 +928,17 @@ def _score_sentiment(ticker: str | None, result: ScoreResult):
         has_news = False
         sent_data = {}
 
-    if not has_news:
-        result.cat_max["sentiment"] += 1
-        return
-
     # ── Signal 1: VADER NLP auf News ──
     # cat_max = 2: Score-Bereich [-2, +2], Normalisiert auf [-1, +1]
+    # Fehlende News zählen wie neutrale: ein Ausfall der Quelle darf weder das
+    # Earnings-Signal verschlucken noch dessen Gewicht verschieben.
     result.cat_max["sentiment"] += 2
+    if has_news:
+        _score_news(sent_data, result)
+    _score_earnings_surprise(ticker, result)
+
+
+def _score_news(sent_data: dict, result: ScoreResult):
     avg_c = sent_data.get("avg_compound", 0.0)
 
     # +2 bis -2 Scoring für Sentiment (symmetrisch mit cat_max=2)
@@ -957,8 +966,9 @@ def _score_sentiment(ticker: str | None, result: ScoreResult):
     # Speichere das Sentiment im Result für die Euphorie-Logik
     result.signals["sentiment_avg"] = avg_c
 
-    # ── Signal 2: Earnings Surprise (letztes Quartal) ──
-    # Ergänzt VADER, überstimmt es nicht (cat_max += 1, Score ±1)
+
+def _score_earnings_surprise(ticker: str, result: ScoreResult):
+    """Signal 2: ergänzt VADER, überstimmt es nicht (cat_max += 1, Score ±1)."""
     try:
         from services.earnings import get_earnings_history
         from datetime import datetime, timedelta
@@ -1005,7 +1015,7 @@ def _score_sentiment(ticker: str | None, result: ScoreResult):
                 result.signals["last_earnings_surprise"] = latest.surprise_pct
                 result.signals["last_earnings_age_days"] = event_age_days
     except Exception as exc:
-        warnings.warn(f"_score_sentiment: Earnings-Integration fehlgeschlagen: {exc}")
+        warnings.warn(f"_score_earnings_surprise({ticker}): {exc}")
 
 
 # ---------------------------------------------------------------------------

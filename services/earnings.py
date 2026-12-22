@@ -71,7 +71,8 @@ def _get_earnings_from_yfinance(ticker: str) -> list[dict]:
         tk = yf.Ticker(ticker)
 
         # earnings_dates liefert: Datum, EPS Estimate, Reported EPS, Surprise (%)
-        ed = tk.earnings_dates
+        # limit fest: yfinance 1.9 liefert ohne Angabe nur noch 12 Termine statt 25
+        ed = tk.get_earnings_dates(limit=25)
         if ed is None or ed.empty:
             return []
 
