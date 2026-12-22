@@ -381,7 +381,7 @@ def nettoemission_je_ticker(db: Session,
     return dict(reihen)
 
 
-def cli() -> None:
+def cli(auffrischen: bool = False) -> None:
     """Bestandsaufbau ueber das erweiterte Universum (Auftrag C).
 
     Bewusst NICHT ueber das Snapshot-Universum wie `accruals.cli()`: die
@@ -389,6 +389,9 @@ def cli() -> None:
     ein Befund auf 592 Large Caps nichts darueber aussagt, ob er auf kleineren
     Titeln haelt. Die Auswertung laeuft ueber `auswertung/kurspanel.py` und
     braucht dafuer keine Snapshots.
+
+    Ohne `auffrischen` werden Ticker mit Bestand uebersprungen, neue Perioden
+    also nur fuer bisher fehlende Ticker geladen.
     """
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -407,7 +410,8 @@ def cli() -> None:
     try:
         tickers = erweitertes_universum(db, nur_mit_sec_historie=True)
         print(f"Universum: {len(tickers)} Ticker.")
-        ergebnis = nettoemission_backfill(db, tickers)
+        ergebnis = nettoemission_backfill(
+            db, tickers, ueberspringen_wenn_vorhanden=not auffrischen)
         print(f"Ohne CIK: {ergebnis['ohne_cik']} | abgerufen: "
               f"{ergebnis['abgerufen']} | neue Kennzahlen: {ergebnis['neu']} | "
               f"ohne Daten: {ergebnis['ohne_daten']}")
@@ -416,4 +420,5 @@ def cli() -> None:
 
 
 if __name__ == "__main__":
-    cli()
+    import sys
+    cli(auffrischen="--auffrischen" in sys.argv[1:])
