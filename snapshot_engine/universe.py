@@ -5,7 +5,7 @@ Basis ist das Screener-Universum (S&P 500 + DAX/MDAX, ~650–750 liquide,
 sektor-getaggte Werte) — also genau die Titel, auf denen der Nutzer im
 Dashboard tatsächlich nach Gelegenheiten sucht.
 
-Bewusst NICHT data/stock_listings.csv: das ist ein ungefiltertes Verzeichnis
+Bewusst NICHT das Listing-Verzeichnis (services/listings.py): das ist ein ungefiltertes Verzeichnis
 aller ~16.700 gelisteten Symbole (inkl. OTC-Pennystocks, ETFs, Optionsscheine)
 und dient ausschließlich der Ticker-Suche in routers/directory.py.
 

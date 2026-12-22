@@ -610,116 +610,127 @@ def get_german_inflation() -> pd.DataFrame | None:
 # Aktienverzeichnis (NASDAQ FTP + SEC EDGAR + lokaler Cache)
 # ---------------------------------------------------------------------------
 
-def get_stock_listings() -> pd.DataFrame | None:
-    """Lädt alle handelbaren Aktien (NASDAQ, NYSE, AMEX, OTC).
+def _listings_abrufen() -> tuple[dict[str, tuple[str, str]], bool]:
+    """Holt das Verzeichnis: {Kürzel: (Name, Börse)} und ob alle Quellen antworteten.
 
-    Quellen: nasdaqtrader.com FTP + SEC EDGAR.
-    Cached das Ergebnis als lokale CSV-Datei (Refresh alle 24h).
-    Rückgabe: DataFrame mit Spalten [Kürzel, Name, Börse].
+    Quellen: nasdaqtrader.com + SEC EDGAR. Fällt eine der beiden Hauptlisten
+    aus, wirft die Funktion.
     """
     import urllib.request
-    import urllib.error
     import json
 
-    _project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    csv_path = os.path.join(_project_root, "data", "stock_listings.csv")
+    records: dict[str, tuple[str, str]] = {}
+    vollstaendig = True
+    headers = {"User-Agent": SCRAPER_USER_AGENT}
 
-    # Nur neu laden falls Cache älter als 24h oder nicht vorhanden
-    cache_fresh = False
-    if os.path.exists(csv_path):
-        import time
-        age_hours = (time.time() - os.path.getmtime(csv_path)) / 3600
-        cache_fresh = age_hours < 24
+    # 1. NASDAQ-gelistete Aktien
+    req = urllib.request.Request(
+        "https://www.nasdaqtrader.com/dynamic/SymDir/nasdaqlisted.txt",
+        headers=headers,
+    )
+    r = urllib.request.urlopen(req, timeout=15)
+    for line in r.read().decode("utf-8").strip().split("\n")[1:]:
+        parts = line.split("|")
+        if len(parts) >= 2:
+            sym = parts[0].strip()
+            name = parts[1].strip()
+            if sym and name and "File Creation" not in sym:
+                records[sym] = (name, "NASDAQ")
 
-    if not cache_fresh:
-        try:
-            records = {}  # sym -> (name, exchange)
-            headers = {"User-Agent": SCRAPER_USER_AGENT}
+    # 2. NYSE/AMEX-gelistete Aktien
+    req = urllib.request.Request(
+        "https://www.nasdaqtrader.com/dynamic/SymDir/otherlisted.txt",
+        headers=headers,
+    )
+    r = urllib.request.urlopen(req, timeout=15)
+    ex_map = {"A": "AMEX", "N": "NYSE", "P": "NYSE ARCA",
+              "Z": "BATS", "V": "IEX"}
+    for line in r.read().decode("utf-8").strip().split("\n")[1:]:
+        parts = line.split("|")
+        if len(parts) >= 3:
+            sym = parts[0].strip()
+            name = parts[1].strip()
+            ex = ex_map.get(parts[2].strip(), parts[2].strip())
+            if sym and name and "File Creation" not in sym and sym not in records:
+                records[sym] = (name, ex)
 
-            # 1. NASDAQ-gelistete Aktien
-            req = urllib.request.Request(
-                "https://www.nasdaqtrader.com/dynamic/SymDir/nasdaqlisted.txt",
-                headers=headers,
-            )
-            r = urllib.request.urlopen(req, timeout=15)
-            for line in r.read().decode("utf-8").strip().split("\n")[1:]:
-                parts = line.split("|")
-                if len(parts) >= 2:
-                    sym = parts[0].strip()
-                    name = parts[1].strip()
-                    if sym and name and "File Creation" not in sym:
-                        records[sym] = (name, "NASDAQ")
+    # 3. OTC-gelistete Aktien (NASDAQ FTP)
+    try:
+        req = urllib.request.Request(
+            "https://www.nasdaqtrader.com/dynamic/SymDir/otclist.txt",
+            headers=headers,
+        )
+        r = urllib.request.urlopen(req, timeout=15)
+        for line in r.read().decode("utf-8").strip().split("\n")[1:]:
+            parts = line.split("|")
+            if len(parts) >= 2:
+                sym = parts[0].strip()
+                name = parts[1].strip()
+                if sym and name and "File Creation" not in sym and sym not in records:
+                    records[sym] = (name, "OTC")
+    except Exception as exc:
+        logger.warning("Listings: OTC-Quelle ausgefallen: %s", exc)
+        vollstaendig = False
 
-            # 2. NYSE/AMEX-gelistete Aktien
-            req = urllib.request.Request(
-                "https://www.nasdaqtrader.com/dynamic/SymDir/otherlisted.txt",
-                headers=headers,
-            )
-            r = urllib.request.urlopen(req, timeout=15)
-            ex_map = {"A": "AMEX", "N": "NYSE", "P": "NYSE ARCA",
-                      "Z": "BATS", "V": "IEX"}
-            for line in r.read().decode("utf-8").strip().split("\n")[1:]:
-                parts = line.split("|")
-                if len(parts) >= 3:
-                    sym = parts[0].strip()
-                    name = parts[1].strip()
-                    ex = ex_map.get(parts[2].strip(), parts[2].strip())
-                    if sym and name and "File Creation" not in sym and sym not in records:
-                        records[sym] = (name, ex)
+    # 4. SEC EDGAR — ergänzt OTC/Pink-Sheet-Titel
+    try:
+        req = urllib.request.Request(
+            "https://www.sec.gov/files/company_tickers.json",
+            headers={"User-Agent": SEC_USER_AGENT},
+        )
+        r = urllib.request.urlopen(req, timeout=15)
+        sec_data = json.loads(r.read())
+        for entry in sec_data.values():
+            sym = entry.get("ticker", "").strip()
+            name = entry.get("title", "").strip()
+            if sym and name and sym not in records:
+                records[sym] = (name, "OTC")
+    except Exception as exc:
+        logger.warning("Listings: SEC-Verzeichnis ausgefallen: %s", exc)
+        vollstaendig = False
 
-            # 3. OTC-gelistete Aktien (NASDAQ FTP)
+    return records, vollstaendig
+
+
+def get_stock_listings() -> pd.DataFrame | None:
+    """Alle handelbaren Aktien (NASDAQ, NYSE, AMEX, OTC), höchstens 24 h alt.
+
+    Der Stand liegt als Historie in der Datenbank (`services/listings.py`).
+    `data/stock_listings.csv` wird nur noch gelesen, wenn die Tabelle leer und
+    kein Abruf möglich ist.
+    Rückgabe: DataFrame mit Spalten [Kürzel, Name, Börse].
+    """
+    from datetime import date
+    from database import get_session
+    from services import listings
+
+    db = get_session()
+    try:
+        if not listings.ist_frisch():
             try:
-                req = urllib.request.Request(
-                    "https://www.nasdaqtrader.com/dynamic/SymDir/otclist.txt",
-                    headers=headers,
-                )
-                r = urllib.request.urlopen(req, timeout=15)
-                for line in r.read().decode("utf-8").strip().split("\n")[1:]:
-                    parts = line.split("|")
-                    if len(parts) >= 2:
-                        sym = parts[0].strip()
-                        name = parts[1].strip()
-                        if sym and name and "File Creation" not in sym and sym not in records:
-                            records[sym] = (name, "OTC")
+                eintraege, vollstaendig = _listings_abrufen()
+                listings.historie_fortschreiben(db, eintraege, date.today(),
+                                                vollstaendig)
+                listings.stand_vermerken()
             except Exception:
-                pass
+                db.rollback()
+                logger.warning("Listings nicht aufgefrischt, letzter Stand gilt.",
+                               exc_info=True)
+        df = listings.gelistet_am(db)
+        if not df.empty:
+            return df
+    except Exception:
+        logger.exception("Listings nicht aus der Datenbank lesbar.")
+    finally:
+        db.close()
 
-            # 4. SEC EDGAR — ergänzt OTC/Pink-Sheet-Titel
-            try:
-                req = urllib.request.Request(
-                    "https://www.sec.gov/files/company_tickers.json",
-                    headers={"User-Agent": SEC_USER_AGENT},
-                )
-                r = urllib.request.urlopen(req, timeout=15)
-                sec_data = json.loads(r.read())
-                for entry in sec_data.values():
-                    sym = entry.get("ticker", "").strip()
-                    name = entry.get("title", "").strip()
-                    if sym and name and sym not in records:
-                        records[sym] = (name, "OTC")
-            except Exception:
-                pass
-
-            if records:
-                rows = [{"Kürzel": s, "Name": n, "Börse": e}
-                        for s, (n, e) in sorted(records.items())]
-                df = pd.DataFrame(rows).reset_index(drop=True)
-                try:
-                    df.to_csv(csv_path, index=False, encoding="utf-8")
-                except Exception:
-                    pass
-                return df
-        except Exception as exc:
-            warnings.warn(f"get_stock_listings: {exc}")
-
-    # Fallback: lokaler Cache
-    if os.path.exists(csv_path):
-        try:
-            return pd.read_csv(csv_path, encoding="utf-8")
-        except Exception:
-            pass
-
-    return None
+    csv_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "data", "stock_listings.csv")
+    try:
+        # keep_default_na: das Kürzel "NA" ist ein Titel, kein fehlender Wert
+        return pd.read_csv(csv_path, encoding="utf-8", keep_default_na=False)
+    except OSError:
+        return None
 
 
 # ---------------------------------------------------------------------------

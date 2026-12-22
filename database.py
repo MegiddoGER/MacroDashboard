@@ -12,11 +12,11 @@ Architektur:
 
 import json
 import os
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 
 from sqlalchemy import (
-    create_engine, DateTime, Integer, Float, Text, Boolean,
+    create_engine, Date, DateTime, Integer, Float, Text, Boolean,
     ForeignKey, UniqueConstraint, event,
 )
 from sqlalchemy.orm import (
@@ -634,6 +634,23 @@ class InsiderGeschaeft(Base):
             "wert": self.wert,
             "plan_10b5_1": self.plan_10b5_1,
         }
+
+
+class Listing(Base):
+    """Ein Titel im Listing-Verzeichnis, mit Zeitraum (D5, `services/listings.py`).
+
+    `entfernt_am` ist der erste Tag, an dem er fehlte; None heisst gelistet.
+    Delistete Titel bleiben stehen, ein neu vergebenes Kuerzel bekommt eine
+    zweite Zeile.
+    """
+    __tablename__ = "listings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ticker: Mapped[str] = mapped_column(Text, nullable=False, index=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    boerse: Mapped[str] = mapped_column(Text, nullable=False)
+    erstmals_gesehen: Mapped[date] = mapped_column(Date, nullable=False)
+    entfernt_am: Mapped[Optional[date]] = mapped_column(Date, index=True)
 
 
 class EmittentPunktInZeit(Base):
