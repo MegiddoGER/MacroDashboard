@@ -306,7 +306,7 @@ def test_scoring_schreibt_die_rohwerte(monkeypatch):
 
     werte = {
         "calc_dcf_valuation": {"fair_value": 90.0, "upside_pct": -10.0,
-                               "is_proxy_fcf": False},
+                               "is_proxy_fcf": False, "nicht_belastbar": []},
         "calc_balance_sheet_quality": {"score": 1, "label": "Akzeptabel"},
         "get_insider_institutional": {"institutional_pct": 55.0},
         "get_analyst_consensus": {"recommendation_mean": 2.4,

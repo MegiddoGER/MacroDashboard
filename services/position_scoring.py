@@ -44,6 +44,8 @@ DATENQUALITAET_WARNSCHWELLE = 70.0
 # lassen sich aus den gespeicherten Teilscores exakt neu verrechnen.
 #
 # Changelog:
+#   1.4.0 — Ein nicht belastbarer DCF (Eingaben fehlen, Ergebnis über +200 %)
+#           zählt nicht in `valuation`; Wachstum und Beta wie im Score 2.4.0.
 #   1.3.0 — ValuationScore ohne Proxy-DCF (Audit A3); der DCF selbst rechnet
 #           mit echtem Free Cashflow und in einer Währung (A1, A3).
 #   1.2.0 — Der ADX trägt nicht mehr zum TrendHealthScore bei (PC-04). Er misst
@@ -64,7 +66,7 @@ DATENQUALITAET_WARNSCHWELLE = 70.0
 #   1.0.0 — Erstfassung. Entspricht dem Stand, den die zwölf Teilscores seit
 #           PC-01/PC-02/PC-03 tragen: Trend-Guard bei fehlender SMA 200,
 #           data_quality als Qualifier statt Summand, RSI ohne Klippe.
-POSITION_SCORE_VERSION = "1.3.0"
+POSITION_SCORE_VERSION = "1.4.0"
 
 
 # Gewichte des Overall-Scores. Die elf Slots summieren sich auf 0,98 — der
@@ -237,7 +239,8 @@ def calc_position_scores(
 
     # ── 5. ValuationScore ────────────────────────────────────────
     # Ein Proxy-FCF (10 % vom Umsatz) trägt keine Bewertung — wie im Einstiegs-Score.
-    if dcf_data and not dcf_data.get("is_proxy_fcf"):
+    if (dcf_data and not dcf_data.get("is_proxy_fcf")
+            and not dcf_data.get("nicht_belastbar")):
         val_score = 50.0
         upside = dcf_data.get("upside_pct", 0)
         if upside > 30:

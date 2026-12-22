@@ -207,6 +207,22 @@ def _fcf_jahreswerte(tk) -> list[float]:
         return []
 
 
+def _umsatz_jahreswerte(tk) -> list[float]:
+    """Umsatz der Geschäftsjahre aus der Gewinn- und Verlustrechnung, neuester zuerst."""
+    try:
+        guv = tk.income_stmt
+        if guv is None or guv.empty:
+            return []
+        for zeile in ("Total Revenue", "Operating Revenue"):
+            if zeile in guv.index:
+                werte = guv.loc[zeile].sort_index(ascending=False).dropna()
+                return [float(w) for w in werte]
+        return []
+    except Exception as exc:
+        logger.warning("Gewinn- und Verlustrechnung nicht lesbar: %s", exc)
+        return []
+
+
 def get_stock_details(ticker: str) -> dict | None:
     """Sammelt umfangreiche Daten für die Einzelaktien-Analyse.
 
@@ -217,6 +233,7 @@ def get_stock_details(ticker: str) -> dict | None:
         tk = yf.Ticker(ticker)
         info = dict(tk.info or {})
         info["fcf_jahreswerte"] = _fcf_jahreswerte(tk)
+        info["umsatz_jahreswerte"] = _umsatz_jahreswerte(tk)
         # Verschiedene Zeiträume für die UI-Filter laden
         hist_1d = tk.history(period="1d", interval="5m")
         hist_1w = tk.history(period="5d", interval="15m")

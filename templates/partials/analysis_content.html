@@ -374,7 +374,8 @@
   <div class="metric-card"><div class="metric-label">WACC</div><div class="metric-value">{{ "%.1f %%"|format(dcf.wacc) }} <span style="font-size:0.75rem;font-weight:normal;color:var(--text-dim);">EK {{ "%.0f"|format(dcf.equity_weight) }}%</span></div></div>
 </div>
 {% if dcf.is_proxy_fcf %}<div class="alert alert-warning" style="margin-bottom:12px;"><b>Growth-Modell:</b> FCF ist negativ. Fair Value wurde mit proxyhafter 10% FCF-Marge (basierend auf Umsatz) modelliert.</div>{% endif %}
-{% if dcf.margin_of_safety %}<div class="alert alert-success">Margin of Safety vorhanden ({{ "%+.1f"|format(dcf.upside_pct) }}%)</div>
+{% if dcf.nicht_belastbar %}<div class="alert alert-warning"><b>Nicht belastbar:</b> {{ dcf.nicht_belastbar|join(", ") }}. Zählt nicht in den Score.</div>
+{% elif dcf.margin_of_safety %}<div class="alert alert-success">Margin of Safety vorhanden ({{ "%+.1f"|format(dcf.upside_pct) }}%)</div>
 {% elif dcf.upside_pct > 0 %}<div class="alert alert-info">Leichtes Upside ({{ "%+.1f"|format(dcf.upside_pct) }}%)</div>
 {% else %}<div class="alert alert-warning">Überbewertet ({{ "%+.1f"|format(dcf.upside_pct) }}% vs. DCF)</div>{% endif %}
 {% else %}<div class="alert alert-info">DCF nicht berechenbar (fehlende Daten).</div>{% endif %}

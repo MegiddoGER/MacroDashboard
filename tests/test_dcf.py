@@ -35,7 +35,7 @@ def _alphabet(**abweichend) -> dict:
         "impliedSharesOutstanding": ALLE_GATTUNGEN,
         "currentPrice": 170.0,
         "marketCap": ALLE_GATTUNGEN * 170.0,
-        "revenueGrowth": 0.0,
+        "umsatz_jahreswerte": [350e9] * 4,
         "beta": 1.0,
         "totalDebt": 0,
         "totalCash": 0,
@@ -152,6 +152,54 @@ def test_ohne_wechselkurs_kein_wert(kurse):
         1, currency="USD", financialCurrency="ARS")) is None
 
 
+# ---------------------------------------------------------------------------
+# Geprüfte Eingaben (Score 2.4.0)
+# ---------------------------------------------------------------------------
+
+def test_wachstum_aus_den_jahresabschluessen_nicht_aus_dem_quartal():
+    """BP: Quartal +41 %, über die Jahre schrumpfend. 100 → 72,9 in drei Jahren
+    sind −10 % im Jahr, gekappt auf −5 %."""
+    dcf = calc_dcf_valuation(_alphabet(
+        umsatz_jahreswerte=[72.9, 80, 90, 100, 1], revenueGrowth=0.41))
+    assert dcf["growth_used"] == -5.0
+    assert fundamental.umsatzwachstum_pro_jahr(
+        [72.9, 80, 90, 100, 1]) == pytest.approx(-0.10)
+    assert dcf["nicht_belastbar"] == []
+
+
+@pytest.mark.parametrize("roh, benutzt", [(-0.214, 0.5), (0.0, 0.5), (1.2, 1.2), (2.4, 2.0)])
+def test_beta_in_grenzen(roh, benutzt):
+    dcf = calc_dcf_valuation(_alphabet(beta=roh))
+    assert dcf["beta_used"] == benutzt
+    assert dcf["nicht_belastbar"] == []
+
+
+@pytest.mark.parametrize("abweichend", [
+    {"beta": None}, {"beta": float("nan")},
+    {"umsatz_jahreswerte": []}, {"umsatz_jahreswerte": [350e9]},
+    {"umsatz_jahreswerte": [350e9, 0.0]},
+    {"currentPrice": 10.0},      # Wert je Aktie rund 70: über +200 %
+])
+def test_ungepruefte_ergebnisse_zaehlen_nicht(abweichend):
+    dcf = calc_dcf_valuation(_alphabet(**abweichend))
+    assert len(dcf["nicht_belastbar"]) == 1
+    assert dcf["margin_of_safety"] is False
+
+
+def test_nicht_belastbarer_dcf_ohne_wirkung_im_score(monkeypatch):
+    from services.scoring import ScoreResult, _score_fundamental
+    for name in ("get_insider_institutional", "get_analyst_consensus",
+                 "calc_dividend_analysis", "calc_balance_sheet_quality"):
+        monkeypatch.setattr(fundamental, name, lambda *a, **k: None)
+    result = ScoreResult()
+    _score_fundamental(_alphabet(currentPrice=10.0), "GOOGL", result)
+    assert result.cat_scores["fundamental"] == 0
+    assert result.cat_max["fundamental"] == 0
+    assert "dcf_upside_pct" not in result.signals
+    zeile = next(z for z in result.checklist if z["Indikator"] == "DCF Fair Value")
+    assert zeile["Signal"].startswith("Nicht belastbar")
+
+
 def test_proxy_dcf_zaehlt_nicht_im_positions_score():
     from services.position_scoring import calc_position_scores
     from services.position_types import PositionMetrics, ValidationResult
@@ -161,3 +209,4 @@ def test_proxy_dcf_zaehlt_nicht_im_positions_score():
                                     PositionMetrics(), dcf_data=dcf).valuation
     assert bewertung({"upside_pct": 50.0, "is_proxy_fcf": True}) is None
     assert bewertung({"upside_pct": 50.0, "is_proxy_fcf": False}) == 85
+    assert bewertung({"upside_pct": 300.0, "nicht_belastbar": ["x"]}) is None

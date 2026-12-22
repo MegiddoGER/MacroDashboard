@@ -39,6 +39,10 @@ from dataclasses import dataclass, field
 # Verfälschung, die die Signal-Engine aufdecken soll.
 #
 # Änderungshistorie:
+#   2.4.0 — DCF-Eingaben geprüft: Wachstum aus den Jahresabschlüssen statt aus
+#           einem Quartal, Beta auf 0,5–2,0 begrenzt. Fehlt eine Eingabe oder
+#           liegt das Ergebnis über +200 %, zählt der DCF nicht. Betrifft nur
+#           `fundamental`, also keine HISTORISCH-Zeilen.
 #   2.3.0 — Korrektur der Fundamentalwerte (Audit A1–A5) und des Fensters (A7).
 #           DCF auf dem Free Cashflow der Jahresabschlüsse (Mittel aus 2–3
 #           Jahren) statt auf Yahoos `freeCashflow`, in einer Währung, durch
@@ -79,7 +83,7 @@ from dataclasses import dataclass, field
 #           Stochastic ist unverändert bewertet, wird aber jetzt in signals und
 #           Checkliste geführt — messbar, ohne Score-Wirkung.
 #   1.0.0 — Stand bei Einführung der Versionierung.
-SCORE_VERSION = "2.3.0"
+SCORE_VERSION = "2.4.0"
 
 
 # ---------------------------------------------------------------------------
@@ -643,6 +647,13 @@ def _score_fundamental(info, ticker, result: ScoreResult):
                     "Signal": "Proxy-FCF (10% Umsatz) — FCF negativ, Modell unsicher", "Beitrag": "0"})
                 result.fundamental_text_parts.append(
                     "Das DCF-Modell nutzt einen Proxy-FCF (10% des Umsatzes), da das Unternehmen keinen positiven Free Cashflow generiert — die Bewertung ist daher mit Vorsicht zu genießen.")
+            elif dcf['nicht_belastbar']:
+                gruende = ", ".join(dcf['nicht_belastbar'])
+                result.checklist.append({"Indikator": "DCF Fair Value",
+                    "Wert": f"{dcf['fair_value']:,.2f} ({dcf['upside_pct']:+.1f}%)",
+                    "Signal": f"Nicht belastbar: {gruende}", "Beitrag": "0"})
+                result.fundamental_text_parts.append(
+                    f"Das DCF-Ergebnis ist nicht belastbar ({gruende}) und zählt nicht in den Score.")
             else:
                 result.cat_max["fundamental"] += 1
                 result.signals["dcf_upside_pct"] = dcf['upside_pct']

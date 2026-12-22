@@ -43,6 +43,34 @@ def _get_live_risk_free_rate(fallback: float = 0.03) -> float:
 # DCF Fair Value Berechnung
 # ---------------------------------------------------------------------------
 
+# Grenzen für das Beta: Yahoos Werte streuen weit darüber hinaus (BP −0,21),
+# und ein Beta nahe null ergibt Eigenkapitalkosten unter dem Anleihezins.
+BETA_GRENZEN = (0.5, 2.0)
+# Gesetzt, nicht gemessen: darüber sagt das Ergebnis mehr über die Eingaben
+# als über die Aktie (Vodafone +544 % trotz geprüfter Eingaben).
+MAX_UPSIDE_PCT = 200.0
+
+
+def _zahl_oder_none(wert) -> float | None:
+    try:
+        zahl = float(wert)
+    except (TypeError, ValueError):
+        return None
+    return zahl if np.isfinite(zahl) else None
+
+
+def umsatzwachstum_pro_jahr(jahreswerte: list[float] | None) -> float | None:
+    """Jährliches Umsatzwachstum über die vorliegenden Geschäftsjahre (max. 4).
+
+    Yahoos `revenueGrowth` ist ein einzelnes Quartal gegen das Vorjahr und
+    taugt nicht zum Fortschreiben über fünf Jahre (BP +41 % gegen −8 %).
+    """
+    jahre = (jahreswerte or [])[:4]
+    if len(jahre) < 2 or jahre[0] <= 0 or jahre[-1] <= 0:
+        return None
+    return (jahre[0] / jahre[-1]) ** (1 / (len(jahre) - 1)) - 1
+
+
 def calc_dcf_valuation(info: dict) -> dict | None:
     """Berechnet den DCF Fair Value mit dynamischer Kapitalstruktur.
 
@@ -56,6 +84,9 @@ def calc_dcf_valuation(info: dict) -> dict | None:
 
     None auch für Finanzwerte und REITs: bei Banken ist der operative Cashflow
     Bilanzbewegung, bei REITs fehlen die Objektkäufe im Capex.
+
+    `nicht_belastbar` nennt die Gründe, aus denen das Ergebnis nicht in einen
+    Score eingehen darf (fehlende Eingaben, unplausibles Ergebnis).
     """
     try:
         if normalize_sector(info.get("sector")) == sector_map.FINANCIALS:
@@ -79,8 +110,16 @@ def calc_dcf_valuation(info: dict) -> dict | None:
         if not kurs_faktor:
             return None
         current_price = info.get("currentPrice") or info.get("regularMarketPrice")
-        rev_growth = info.get("revenueGrowth", 0.0) or 0.0
-        beta = info.get("beta", 1.0) or 1.0
+        nicht_belastbar: list[str] = []
+        rev_growth = umsatzwachstum_pro_jahr(info.get("umsatz_jahreswerte"))
+        if rev_growth is None:
+            nicht_belastbar.append("kein Umsatz aus zwei Jahresabschlüssen")
+            rev_growth = 0.0
+        beta_roh = _zahl_oder_none(info.get("beta"))
+        if beta_roh is None:
+            nicht_belastbar.append("kein Beta")
+            beta_roh = 1.0
+        beta = min(max(beta_roh, BETA_GRENZEN[0]), BETA_GRENZEN[1])
         total_debt = info.get("totalDebt", 0) or 0
         total_cash = info.get("totalCash", 0) or 0
 
@@ -165,7 +204,11 @@ def calc_dcf_valuation(info: dict) -> dict | None:
         fair_value_per_share = equity_value / shares / kurs_faktor
 
         upside_pct = ((fair_value_per_share - current_price) / current_price) * 100 if current_price and current_price > 0 else 0.0
-        margin_of_safety = fair_value_per_share > current_price * 1.2 if current_price else False
+        if upside_pct > MAX_UPSIDE_PCT:
+            nicht_belastbar.append(
+                f"Ergebnis über +{MAX_UPSIDE_PCT:.0f} % unplausibel")
+        margin_of_safety = (not nicht_belastbar
+                            and fair_value_per_share > current_price * 1.2) if current_price else False
 
         # --- Sensitivitätsanalyse: WACC ±1%, Terminal Growth ±0.5% ---
         def _dcf_point(w, tg):
@@ -197,6 +240,8 @@ def calc_dcf_valuation(info: dict) -> dict | None:
             "margin_of_safety": margin_of_safety,
             "wacc": round(wacc * 100, 1),
             "growth_used": round(growth * 100, 1),
+            "beta_used": round(beta, 2),
+            "nicht_belastbar": nicht_belastbar,
             "terminal_growth_used": round(terminal_growth * 100, 1),
             "equity_weight": round(equity_weight * 100, 1),
             "fcf": fcf,
