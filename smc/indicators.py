@@ -1,6 +1,12 @@
 import pandas as pd
 import numpy as np
 
+# Gezählt werden nur FVGs der letzten rund zwölf Monate. Ohne Grenze wuchs die
+# Zahl offener Gaps mit der Länge des übergebenen Fensters (AMD +11 auf einem,
+# +26 auf zwei Jahren) — dieselbe Aktie bekam je Aufrufer einen anderen Score
+# (Audit A7). 250 Bars liegen knapp unter dem Ein-Jahres-Fenster der Seite.
+FVG_LOOKBACK_BARS = 250
+
 def detect_fvg(df: pd.DataFrame, min_gap_pct: float = 0.5) -> list[dict]:
     """Erkennt Fair Value Gaps (FVGs) in einem DataFrame (Daily/Weekly).
     
@@ -287,8 +293,9 @@ def analyze_smc(df: pd.DataFrame,
     fvgs = detect_fvg(df, min_gap_pct=0.5)
     eq_levels = detect_eqh_eql(df, lookback=10, tolerance_pct=0.8)
 
-    # Offene FVGs zählen
-    unmitigated_fvgs = [f for f in fvgs if not f["mitigated"]]
+    # Offene FVGs zählen, unabhängig von der Fensterlänge
+    unmitigated_fvgs = [f for f in fvgs if not f["mitigated"]
+                        and f["gap_idx"] >= len(df) - FVG_LOOKBACK_BARS]
     bullish_fvgs = [f for f in unmitigated_fvgs if f["type"] == "bullish"]
     bearish_fvgs = [f for f in unmitigated_fvgs if f["type"] == "bearish"]
 

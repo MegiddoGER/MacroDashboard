@@ -39,6 +39,15 @@ from dataclasses import dataclass, field
 # Verfälschung, die die Signal-Engine aufdecken soll.
 #
 # Änderungshistorie:
+#   2.3.0 — Korrektur der Fundamentalwerte (Audit A1–A5) und des Fensters (A7).
+#           DCF auf dem Free Cashflow der Jahresabschlüsse (Mittel aus 2–3
+#           Jahren) statt auf Yahoos `freeCashflow`, in einer Währung, durch
+#           alle Aktiengattungen; keiner mehr für Finanzwerte und REITs.
+#           Insider nur noch Info, Dividendenquote und -serie korrigiert.
+#           Offene FVGs zählen nur aus den letzten 250 Bars: das ändert
+#           `trend` auch in HISTORISCH-Zeilen. Die Seite bewertet dieselben
+#           zwei Jahre wie der Snapshot. A2, A4 und A5 gingen schon ab
+#           2026-12-08 unter 2.2.0 live; saubere LIVE-Zeilen beginnen hier.
 #   2.2.0 — Die Mean-Reversion-Beförderung entfällt. Eine niedrige Confidence
 #           mit tragendem Oszillator wird nicht mehr zu "Mean-Reversion-Setup"
 #           hochgestuft. Der Vorsprung, auf den sie sich stützte, war ABSOLUT
@@ -70,7 +79,7 @@ from dataclasses import dataclass, field
 #           Stochastic ist unverändert bewertet, wird aber jetzt in signals und
 #           Checkliste geführt — messbar, ohne Score-Wirkung.
 #   1.0.0 — Stand bei Einführung der Versionierung.
-SCORE_VERSION = "2.2.0"
+SCORE_VERSION = "2.3.0"
 
 
 # ---------------------------------------------------------------------------
@@ -636,6 +645,7 @@ def _score_fundamental(info, ticker, result: ScoreResult):
                     "Das DCF-Modell nutzt einen Proxy-FCF (10% des Umsatzes), da das Unternehmen keinen positiven Free Cashflow generiert — die Bewertung ist daher mit Vorsicht zu genießen.")
             else:
                 result.cat_max["fundamental"] += 1
+                result.signals["dcf_upside_pct"] = dcf['upside_pct']
                 if dcf['upside_pct'] > 20:
                     result.cat_scores["fundamental"] += 1
                     result.checklist.append({"Indikator": "DCF Fair Value",
@@ -659,6 +669,7 @@ def _score_fundamental(info, ticker, result: ScoreResult):
         balance = calc_balance_sheet_quality(info)
         if balance:
             result.cat_max["fundamental"] += 1
+            result.signals["bilanz_score"] = balance['score']
             if balance['score'] >= 2:
                 result.cat_scores["fundamental"] += 1
                 result.checklist.append({"Indikator": "Bilanzqualität", "Wert": balance['label'],
@@ -686,6 +697,8 @@ def _score_fundamental(info, ticker, result: ScoreResult):
         finally:
             db.close()
         if sec_insider:
+            result.signals["insider_netto_kaeufer"] = (
+                sec_insider['kaeufer'] - sec_insider['verkaeufer'])
             result.checklist.append({"Indikator": "Insider-Sentiment",
                 "Wert": f"{sec_insider['kaeufer']} Käufer / {sec_insider['verkaeufer']} Verkäufer",
                 "Signal": f"SEC Form 4, 6 Mon. bis {sec_insider['datenstand']:%d.%m.%Y}",
@@ -778,6 +791,7 @@ def _score_fundamental(info, ticker, result: ScoreResult):
         if insider and insider.get('institutional_pct'):
             inst_pct = insider['institutional_pct']
             result.cat_max["fundamental"] += 1
+            result.signals["institutionell_pct"] = inst_pct
             if inst_pct > 70:
                 result.cat_scores["fundamental"] += 0.5
                 result.checklist.append({"Indikator": "Institutioneller Anteil",
@@ -798,6 +812,7 @@ def _score_fundamental(info, ticker, result: ScoreResult):
             rec_mean = analyst['recommendation_mean']
             rec_label = analyst.get('recommendation', '—')
             result.cat_max["fundamental"] += 1
+            result.signals["analysten_mittel"] = rec_mean
             if rec_mean <= 1.8:
                 result.cat_scores["fundamental"] += 1
                 result.checklist.append({"Indikator": "Analysten-Konsens",
@@ -821,6 +836,10 @@ def _score_fundamental(info, ticker, result: ScoreResult):
         div_data = calc_dividend_analysis(ticker)
         if div_data and div_data.get('has_dividends'):
             result.cat_max["fundamental"] += 1
+            result.signals["dividenden_serie_jahre"] = div_data['streak']
+            # 0 heißt hier "Yahoo nennt keine Quote", nicht "nichts ausgeschüttet"
+            if div_data['payout_ratio'] > 0:
+                result.signals["ausschuettungsquote_pct"] = div_data['payout_ratio']
             if div_data['payout_ratio'] > 0 and div_data['payout_ratio'] < 60 and div_data['streak'] >= 5:
                 result.cat_scores["fundamental"] += 1
                 result.checklist.append({"Indikator": "Dividende",
@@ -835,6 +854,10 @@ def _score_fundamental(info, ticker, result: ScoreResult):
                     "Signal": "Nicht nachhaltig ↓", "Beitrag": "-1"})
                 result.fundamental_text_parts.append(
                     f"Achtung: Die Ausschüttungsquote ({div_data['payout_ratio']:.0f}%) ist sehr hoch — die Dividende könnte unter Druck geraten.")
+            else:
+                result.checklist.append({"Indikator": "Dividende",
+                    "Wert": f"Rendite {div_data['current_yield']:.1f}%, Payout {div_data['payout_ratio']:.0f}%, Streak {div_data['streak']}J",
+                    "Signal": "Neutral ≈", "Beitrag": "0"})
     except Exception as exc:
         warnings.warn(f"_score_fundamental: Fundamentaldaten fehlgeschlagen: {exc}")
 

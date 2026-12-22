@@ -246,3 +246,85 @@ def test_jedes_instrument_hat_eine_rohgroesse():
 
 def test_alle_eintraege_haben_die_erwartete_stelligkeit():
     assert all(len(eintrag) == 6 for eintrag in _SIGNAL_INDIKATOREN)
+
+
+# ---------------------------------------------------------------------------
+# Fundamentalwerte mit Rohgröße (Audit L4)
+# ---------------------------------------------------------------------------
+
+def test_fundamentalzeile_traegt_beitrag_und_rohgroesse():
+    zeile = _schreiben({"dcf_upside_pct": -35.5}, [
+        {"Indikator": "DCF Fair Value", "Wert": "x", "Signal": "Überbewertet ↓",
+         "Beitrag": "-1"}])["DCF Fair Value"]
+    assert (zeile.beitrag_numeric, zeile.wert_numeric) == (-1.0, -35.5)
+    assert zeile.granularitaet == Granularitaet.INDIKATOR
+
+
+def test_neutraler_fundamentalwert_wird_aufgezeichnet():
+    """Vorher nicht von "nicht verfügbar" zu unterscheiden."""
+    zeile = _schreiben({"analysten_mittel": 2.4}, [
+        {"Indikator": "Analysten-Konsens", "Wert": "buy (2.4/5)",
+         "Signal": "Neutral ≈", "Beitrag": "0"}])["Analysten-Konsens"]
+    assert (zeile.beitrag_numeric, zeile.wert_numeric) == (0.0, 2.4)
+
+
+def test_proxy_dcf_ohne_rohgroesse_bleibt_ohne_zeile():
+    assert _schreiben({}, [
+        {"Indikator": "DCF Fair Value", "Wert": "x", "Signal": "Proxy-FCF",
+         "Beitrag": "0"}]) == {}
+
+
+def test_insider_ist_info_mit_rohgroesse():
+    zeile = _schreiben({"insider_netto_kaeufer": -3}, [
+        {"Indikator": "Insider-Sentiment", "Wert": "1 Käufer / 4 Verkäufer",
+         "Signal": "SEC", "Beitrag": "Info"}])["Insider-Sentiment"]
+    assert (zeile.beitrag_numeric, zeile.wert_numeric) == (None, -3.0)
+    assert zeile.granularitaet == Granularitaet.INFO
+
+
+def test_dividende_schreibt_quote_und_serie_getrennt():
+    zeilen = _schreiben(
+        {"ausschuettungsquote_pct": 62.0, "dividenden_serie_jahre": 12},
+        [{"Indikator": "Dividende", "Wert": "x", "Signal": "Neutral ≈",
+          "Beitrag": "0"}])
+    assert zeilen["Dividende"].wert_numeric == 62.0
+    assert zeilen["Dividenden-Serie"].wert_numeric == 12.0
+    assert zeilen["Dividenden-Serie"].granularitaet == Granularitaet.INFO
+
+
+def test_scoring_schreibt_die_rohwerte(monkeypatch):
+    """Ende zu Ende: jede Rohgröße kommt unter dem Namen an, den der
+    Schreibpfad erwartet."""
+    from datetime import date
+    import database
+    from services import fundamental, insider
+    from services.scoring import ScoreResult, _score_fundamental
+
+    class _Sitzung:
+        def close(self):
+            pass
+
+    werte = {
+        "calc_dcf_valuation": {"fair_value": 90.0, "upside_pct": -10.0,
+                               "is_proxy_fcf": False},
+        "calc_balance_sheet_quality": {"score": 1, "label": "Akzeptabel"},
+        "get_insider_institutional": {"institutional_pct": 55.0},
+        "get_analyst_consensus": {"recommendation_mean": 2.4,
+                                  "recommendation": "buy"},
+        "calc_dividend_analysis": {"has_dividends": True, "payout_ratio": 70.0,
+                                   "streak": 3, "current_yield": 2.0},
+    }
+    for name, wert in werte.items():
+        monkeypatch.setattr(fundamental, name, lambda *a, _w=wert, **k: _w)
+    monkeypatch.setattr(database, "get_session", _Sitzung)
+    monkeypatch.setattr(insider, "anzeige_kennzahl", lambda *a: {
+        "kaeufer": 1, "verkaeufer": 4, "datenstand": date(2026, 9, 30)})
+
+    result = ScoreResult()
+    _score_fundamental({"sector": "Technology"}, "MSFT", result)
+    zeilen = _schreiben(result.signals, result.checklist)
+    assert {n: z.wert_numeric for n, z in zeilen.items()} == {
+        "DCF Fair Value": -10.0, "Bilanzqualität": 1.0,
+        "Insider-Sentiment": -3.0, "Institutioneller Anteil": 55.0,
+        "Analysten-Konsens": 2.4, "Dividende": 70.0, "Dividenden-Serie": 3.0}
+    assert result.cat_scores["fundamental"] == 0

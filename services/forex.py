@@ -66,6 +66,23 @@ def get_rate_to_eur(currency: str) -> float:
     """
     currency = currency.upper().strip()
 
+    rate = get_live_rate_to_eur(currency)
+    if rate is not None:
+        return rate
+
+    # Fallback
+    fallback = _FALLBACK_RATES_TO_EUR.get(currency, 1.0)
+    warnings.warn(
+        f"forex: Kein Live-Kurs für {currency}/EUR verfügbar, "
+        f"verwende Fallback-Rate {fallback}"
+    )
+    return fallback
+
+
+def get_live_rate_to_eur(currency: str) -> float | None:
+    """Wie `get_rate_to_eur`, aber None statt eines statischen Ersatzkurses."""
+    currency = currency.upper().strip()
+
     if currency == "EUR":
         return 1.0
 
@@ -79,15 +96,33 @@ def get_rate_to_eur(currency: str) -> float:
     rate = _fetch_rate(currency)
     if rate is not None:
         _rate_cache[currency] = (rate, now)
-        return rate
+    return rate
 
-    # Fallback
-    fallback = _FALLBACK_RATES_TO_EUR.get(currency, 1.0)
-    warnings.warn(
-        f"forex: Kein Live-Kurs für {currency}/EUR verfügbar, "
-        f"verwende Fallback-Rate {fallback}"
-    )
-    return fallback
+
+# Yahoo notiert manche Börsen in der Untereinheit: London in Pence ("GBp").
+_UNTEREINHEITEN = {"GBp": "GBP", "GBX": "GBP", "ZAc": "ZAR", "ILA": "ILS"}
+
+
+def umrechnungsfaktor(von: str | None, nach: str | None) -> float | None:
+    """Faktor von einer Yahoo-Währung in eine andere, Untereinheiten inklusive.
+
+    None, wenn kein Live-Kurs vorliegt: für Bewertungen ist kein Ergebnis
+    besser als eines mit veraltetem Ersatzkurs. Fehlt eine der Angaben, gelten
+    beide als gleich.
+    """
+    if not von or not nach or von == nach:
+        return 1.0
+    haupt_von = _UNTEREINHEITEN.get(von, von).upper()
+    haupt_nach = _UNTEREINHEITEN.get(nach, nach).upper()
+    faktor = ((0.01 if von in _UNTEREINHEITEN else 1.0)
+              / (0.01 if nach in _UNTEREINHEITEN else 1.0))
+    if haupt_von == haupt_nach:
+        return faktor
+    kurs_von = get_live_rate_to_eur(haupt_von)
+    kurs_nach = get_live_rate_to_eur(haupt_nach)
+    if kurs_von is None or kurs_nach is None:
+        return None
+    return faktor * kurs_von / kurs_nach
 
 
 def _fetch_rate(currency: str) -> float | None:

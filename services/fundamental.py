@@ -7,6 +7,7 @@ import numpy as np
 import yfinance as yf
 
 from services import sector_map
+from services.forex import umrechnungsfaktor
 from services.sector_map import normalize_sector
 
 # ---------------------------------------------------------------------------
@@ -48,13 +49,35 @@ def calc_dcf_valuation(info: dict) -> dict | None:
     WACC-Berechnung nutzt die tatsächliche EK/FK-Gewichtung des Unternehmens
     statt einer pauschalen 70/30-Annahme. Terminal Growth Rate variiert
     nach Sektor für realistischere Bewertungen.
+
+    Der Free Cashflow ist das Mittel der letzten drei (mindestens zwei)
+    Geschäftsjahre aus der Kapitalflussrechnung (`info["fcf_jahreswerte"]`,
+    gesetzt von `get_stock_details`); ohne sie gibt es keinen Wert.
+
+    None auch für Finanzwerte und REITs: bei Banken ist der operative Cashflow
+    Bilanzbewegung, bei REITs fehlen die Objektkäufe im Capex.
     """
     try:
-        fcf = info.get("freeCashflow")
+        if normalize_sector(info.get("sector")) == sector_map.FINANCIALS:
+            return None
+        if "REIT" in (info.get("industry") or ""):
+            return None
+
+        jahre = (info.get("fcf_jahreswerte") or [])[:3]
+        if len(jahre) < 2:
+            return None
+        fcf = sum(jahre) / len(jahre)
         # FCF, Schulden und Cash gelten für das ganze Unternehmen, der Teiler
         # muss es auch: `sharesOutstanding` zählt nur die gelistete Gattung
         # (Alphabet 5,89 statt 12,29 Mrd. → Wert je Aktie 2,09× zu hoch).
         shares = info.get("impliedSharesOutstanding") or info.get("sharesOutstanding")
+        # Cashflow, Schulden und Cash stehen in der Berichtswährung, der Kurs in
+        # der Handelswährung (TSMC: TWD gegen USD). Gerechnet wird in der
+        # Berichtswährung, der Wert je Aktie am Ende zurückgerechnet.
+        kurs_faktor = umrechnungsfaktor(info.get("currency"),
+                                        info.get("financialCurrency"))
+        if not kurs_faktor:
+            return None
         current_price = info.get("currentPrice") or info.get("regularMarketPrice")
         rev_growth = info.get("revenueGrowth", 0.0) or 0.0
         beta = info.get("beta", 1.0) or 1.0
@@ -62,7 +85,7 @@ def calc_dcf_valuation(info: dict) -> dict | None:
         total_cash = info.get("totalCash", 0) or 0
 
         is_proxy_fcf = False
-        if not fcf or fcf <= 0:
+        if fcf <= 0:
             total_rev = info.get("totalRevenue")
             if total_rev and total_rev > 0:
                 fcf = total_rev * 0.10  # Proxy: 10% FCF Marge für Growth-Aktien
@@ -74,10 +97,8 @@ def calc_dcf_valuation(info: dict) -> dict | None:
             return None
 
         # --- Dynamische Kapitalstruktur ---
-        # EK-Wert: Market Cap (Aktienanzahl × Kurs) als Proxy
-        market_cap = info.get("marketCap")
-        if not market_cap and current_price and shares:
-            market_cap = current_price * shares
+        # EK-Wert: Aktienanzahl × Kurs, in Berichtswährung wie die Schulden
+        market_cap = current_price * shares * kurs_faktor if current_price else None
 
         # Enterprise Value → Anteil FK / Gesamt
         if market_cap and market_cap > 0 and total_debt >= 0:
@@ -141,7 +162,7 @@ def calc_dcf_valuation(info: dict) -> dict | None:
 
         dcf_ev = sum(projected_fcfs) + discounted_terminal
         equity_value = dcf_ev - total_debt + total_cash
-        fair_value_per_share = equity_value / shares
+        fair_value_per_share = equity_value / shares / kurs_faktor
 
         upside_pct = ((fair_value_per_share - current_price) / current_price) * 100 if current_price and current_price > 0 else 0.0
         margin_of_safety = fair_value_per_share > current_price * 1.2 if current_price else False
@@ -159,7 +180,7 @@ def calc_dcf_valuation(info: dict) -> dict | None:
                 pv_sum += cf / ((1 + w) ** yr)
             tv = cf * (1 + tg) / (w - tg) / ((1 + w) ** 5)
             eq = (pv_sum + tv) - total_debt + total_cash
-            return eq / shares if shares > 0 else 0
+            return eq / shares / kurs_faktor
 
         fv_base = fair_value_per_share
         fv_bull = _dcf_point(wacc - 0.01, terminal_growth + 0.005)

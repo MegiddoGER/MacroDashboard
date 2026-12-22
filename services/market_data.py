@@ -5,6 +5,7 @@ Jede Funktion gibt bei Fehlern None zurück und loggt eine Warnung.
 Alle Preise werden in EUR umgerechnet (via services/forex.py).
 """
 
+import logging
 import warnings
 import os
 from typing import Any
@@ -13,6 +14,8 @@ import numpy as np
 import yfinance as yf
 from config import SEC_USER_AGENT, SCRAPER_USER_AGENT
 from services.forex import convert_to_eur, get_rate_to_eur, get_fx_info
+
+logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -174,6 +177,36 @@ def _get_cik_for_ticker(ticker: str) -> str | None:
         warnings.warn(f"_get_cik_for_ticker({ticker}): {exc}")
         return None
 
+def _zwei_jahre(hist_5y: pd.DataFrame, hist_1y: pd.DataFrame) -> pd.DataFrame:
+    """Das Score-Fenster: dieselben zwei Jahre, die der Snapshot-Lauf bewertet.
+
+    Aus der ohnehin geladenen Fünf-Jahres-Reihe geschnitten; gegen
+    `history(period="2y")` geprüft am 2026-12-22 (gleiche Bars, gleicher
+    erster Tag bei MSFT, TSM, SAP.DE, BP.L).
+    """
+    if hist_5y is None or hist_5y.empty:
+        return hist_1y
+    ab = pd.Timestamp.now(tz=getattr(hist_5y.index, "tz", None)).normalize() - pd.DateOffset(years=2)
+    return hist_5y[hist_5y.index >= ab]
+
+
+def _fcf_jahreswerte(tk) -> list[float]:
+    """Free Cashflow der Geschäftsjahre aus der Kapitalflussrechnung, neuester zuerst.
+
+    `info["freeCashflow"]` taugt dafür nicht: MSFT 3 statt 67 Mrd., Alphabet
+    -1,2 statt 73 Mrd. (Audit A1, erneut geprüft am 2026-12-22).
+    """
+    try:
+        cf = tk.cashflow
+        if cf is None or cf.empty or "Free Cash Flow" not in cf.index:
+            return []
+        werte = cf.loc["Free Cash Flow"].sort_index(ascending=False).dropna()
+        return [float(w) for w in werte]
+    except Exception as exc:
+        logger.warning("Kapitalflussrechnung nicht lesbar: %s", exc)
+        return []
+
+
 def get_stock_details(ticker: str) -> dict | None:
     """Sammelt umfangreiche Daten für die Einzelaktien-Analyse.
 
@@ -182,7 +215,8 @@ def get_stock_details(ticker: str) -> dict | None:
     """
     try:
         tk = yf.Ticker(ticker)
-        info = tk.info or {}
+        info = dict(tk.info or {})
+        info["fcf_jahreswerte"] = _fcf_jahreswerte(tk)
         # Verschiedene Zeiträume für die UI-Filter laden
         hist_1d = tk.history(period="1d", interval="5m")
         hist_1w = tk.history(period="5d", interval="15m")
@@ -437,6 +471,7 @@ def get_stock_details(ticker: str) -> dict | None:
             "hist_1m": hist_1m,
             "hist_ytd": hist_ytd,
             "hist_1y": hist_1y,
+            "hist_2y": _zwei_jahre(hist_5y, hist_1y),
             "hist_5y": hist_5y,
             "hist_max": hist_max,
             "hist_monthly": hist_monthly,

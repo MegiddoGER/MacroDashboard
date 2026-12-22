@@ -175,6 +175,7 @@ def _build_analysis_context(raw_input: str, time_filter: str) -> dict | str:
 
     stats = details["stats"]
     hist = details["hist_1y"]
+    hist_score = details["hist_2y"]  # Score-Fenster der Snapshots (A7)
     close = hist["Close"]
     info_data = details.get("info", {})
 
@@ -435,7 +436,7 @@ def _build_analysis_context(raw_input: str, time_filter: str) -> dict | str:
         return cached_events_for_ticker(ticker, days=7) or []
 
     def _fetch_summary():
-        return calc_technical_summary(stats, hist, info=info_data, ticker=ticker)
+        return calc_technical_summary(stats, hist_score, info=info_data, ticker=ticker)
 
     def _fetch_quant():
         from services.valuation import determine_sector_category
@@ -575,7 +576,9 @@ def _build_analysis_context(raw_input: str, time_filter: str) -> dict | str:
                 if ist_snapshot_faellig(session, ticker):
                     signal_erfassen(
                         session, ticker, score_result,
-                        kurs=stats["current_price"],
+                        # Originalwährung wie im Scheduler;
+                        # stats["current_price"] ist bereits EUR.
+                        kurs=float(hist_score["Close"].dropna().iloc[-1]),
                         erstellt_von=ErstelltVon.ANALYSE_SEITE,
                     )
             finally:
@@ -1029,7 +1032,7 @@ def _build_position_analysis_context(
     # ── Scoring (bestehende Engine wiederverwenden) ─────────────
     sum_data = {}
     try:
-        sum_data = calc_technical_summary(stats, hist, info=info_data, ticker=ticker)
+        sum_data = calc_technical_summary(stats, details["hist_2y"], info=info_data, ticker=ticker)
     except Exception:
         pass
 
@@ -1061,7 +1064,7 @@ def _build_position_analysis_context(
     try:
         from services.scoring import calc_full_score
         from services.position_analysis import calc_position_analysis
-        score_result = calc_full_score(hist, info_data, ticker)
+        score_result = calc_full_score(details["hist_2y"], info_data, ticker)
         if score_result:
             v2_result = calc_position_analysis(
                 score_result, pos_data, dcf_data=dcf,
@@ -1118,7 +1121,8 @@ def _build_position_analysis_context(
                 if ist_position_snapshot_faellig(session, ticker, richtung):
                     position_snapshot_erfassen(
                         session, ticker, position_analysis,
-                        kurs=current_price,
+                        # Originalwährung, siehe Signal-Erfassung oben
+                        kurs=float(hist["Close"].dropna().iloc[-1]),
                     )
             finally:
                 session.close()
@@ -1206,18 +1210,19 @@ async def position_recommendation_rerender(
 
             from services.scoring import calc_full_score
             from services.position_analysis import calc_position_analysis
-            score_result = calc_full_score(hist, info_data, ticker)
+            score_result = calc_full_score(details["hist_2y"], info_data, ticker)
             if score_result:
-                dcf = None
+                dcf = balance = None
                 try:
-                    from services.valuation import calc_dcf_valuation
                     dcf = calc_dcf_valuation(info_data)
+                    balance = calc_balance_sheet_quality(info_data)
                 except Exception:
-                    pass
+                    logger.warning("Bewertung für %s nicht berechenbar.",
+                                   ticker, exc_info=True)
 
                 v2_result = calc_position_analysis(
                     score_result, pos_data, dcf_data=dcf,
-                    balance_data=None,
+                    balance_data=balance,
                     volume_modifier=volume_modifier,
                     hist=hist,
                 )

@@ -80,7 +80,7 @@ def generate_position_relevance(checklist: list, position_data: dict) -> list:
                 entry["Positionsrelevanz"] = "Position im neutralen Bereich — kein unmittelbarer Handlungsdruck."
 
         elif "MACD" in indicator:
-            if "Bullish" in entry.get("Signal", "") or "" in entry.get("Signal", ""):
+            if "Bullish" in entry.get("Signal", ""):
                 if in_profit:
                     entry["Positionsrelevanz"] = "Momentum unterstützt die Position — Gewinne laufen lassen."
                 else:
@@ -105,9 +105,9 @@ def generate_position_relevance(checklist: list, position_data: dict) -> list:
                 entry["Positionsrelevanz"] = "Erholungsversuch — Bestätigung abwarten vor Aufstockung."
 
         elif "OBV" in indicator:
-            if "Akkumulation" in entry.get("Signal", "") or "" in entry.get("Signal", ""):
+            if "Akkumulation" in entry.get("Signal", ""):
                 entry["Positionsrelevanz"] = "Institutionelle Käufe stützen die Position."
-            elif "Distribution" in entry.get("Signal", "") or "" in entry.get("Signal", ""):
+            elif "Distribution" in entry.get("Signal", ""):
                 entry["Positionsrelevanz"] = "Abfluss erkennbar — Smart Money verkauft. Position im Auge behalten."
             else:
                 entry["Positionsrelevanz"] = "Volumentrend neutral — kein Handlungssignal."

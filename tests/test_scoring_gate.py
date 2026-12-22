@@ -111,4 +111,4 @@ def test_score_version_ist_erhoeht():
     """Aus denselben Kursdaten entsteht eine andere Empfehlung — das verlangt
     laut Konvention eine neue Score-Version, damit Snapshots zweier
     Bewertungssysteme nicht gemeinsam gemittelt werden."""
-    assert SCORE_VERSION == "2.2.0"
+    assert SCORE_VERSION == "2.3.0"

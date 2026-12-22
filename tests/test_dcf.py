@@ -30,7 +30,7 @@ def _fester_zins(monkeypatch):
 
 def _alphabet(**abweichend) -> dict:
     info = {
-        "freeCashflow": 60e9,
+        "fcf_jahreswerte": [60e9, 60e9, 60e9],
         "sharesOutstanding": NUR_KLASSE_A,
         "impliedSharesOutstanding": ALLE_GATTUNGEN,
         "currentPrice": 170.0,
@@ -70,3 +70,94 @@ def test_ohne_aktienzahl_kein_wert():
     """Unbekannt bleibt unbekannt — kein Wert je Aktie von 0,00."""
     assert calc_dcf_valuation(_alphabet(
         sharesOutstanding=None, impliedSharesOutstanding=None)) is None
+
+
+# ---------------------------------------------------------------------------
+# A1 — Free Cashflow aus den Jahresabschlüssen
+# ---------------------------------------------------------------------------
+
+def test_yahoos_fcf_feld_wird_ignoriert():
+    """MSFT stand am 2026-12-22 mit 3 statt 67 Mrd. im Info-Feld."""
+    assert calc_dcf_valuation(_alphabet(freeCashflow=3e9))["fair_value"] == 70.75
+
+
+def test_mittel_der_letzten_drei_jahre():
+    """90/60/30 ergibt im Mittel 60; das vierte Jahr zählt nicht mehr."""
+    dcf = calc_dcf_valuation(_alphabet(fcf_jahreswerte=[90e9, 60e9, 30e9, 900e9]))
+    assert dcf["fcf"] == 60e9
+    assert dcf["fair_value"] == 70.75
+
+
+@pytest.mark.parametrize("jahre", [None, [], [60e9]])
+def test_ohne_zwei_jahresabschluesse_kein_wert(jahre):
+    assert calc_dcf_valuation(_alphabet(
+        fcf_jahreswerte=jahre, freeCashflow=60e9)) is None
+
+
+def test_negatives_mittel_bleibt_als_proxy_gekennzeichnet():
+    dcf = calc_dcf_valuation(_alphabet(
+        fcf_jahreswerte=[-5e9, 1e9], totalRevenue=600e9))
+    assert dcf["is_proxy_fcf"] is True
+    assert dcf["fcf"] == 60e9
+
+
+@pytest.mark.parametrize("branche", [
+    {"sector": "Financial Services", "industry": "Banks - Diversified"},
+    {"sector": "Real Estate", "industry": "REIT - Retail"},
+])
+def test_finanzwerte_und_reits_ohne_dcf(branche):
+    assert calc_dcf_valuation(_alphabet(**branche)) is None
+
+
+# ---------------------------------------------------------------------------
+# A3 — Berichts- und Handelswährung
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def kurse(monkeypatch):
+    from services import forex
+    monkeypatch.setattr(forex, "get_live_rate_to_eur",
+                        {"EUR": 1.0, "USD": 0.8, "TWD": 0.025, "GBP": 1.2}.get)
+
+
+def _in_waehrung(faktor, **abweichend):
+    """Dasselbe Unternehmen, Bilanzgrößen mit `faktor` in fremder Währung."""
+    return _alphabet(fcf_jahreswerte=[60e9 * faktor] * 3,
+                     totalDebt=200e9 * faktor, totalCash=50e9 * faktor,
+                     **abweichend)
+
+
+def test_twd_bilanz_gegen_usd_kurs(kurse):
+    """32 TWD je USD: Wert je Aktie, Upside und WACC wie ohne Fremdwährung."""
+    usd = calc_dcf_valuation(_in_waehrung(1))
+    twd = calc_dcf_valuation(_in_waehrung(
+        32, currency="USD", financialCurrency="TWD"))
+    for feld in ("fair_value", "fair_value_low", "fair_value_high",
+                 "upside_pct", "wacc", "equity_weight"):
+        assert twd[feld] == pytest.approx(usd[feld])
+
+
+def test_londoner_kurs_in_pence(kurse):
+    """17.000 GBp sind 170 GBP — ohne Untereinheit wäre alles 99 % zu teuer."""
+    gbp = calc_dcf_valuation(_in_waehrung(1))
+    pence = calc_dcf_valuation(_in_waehrung(
+        1, currency="GBp", financialCurrency="GBP", currentPrice=17_000.0))
+    assert pence["upside_pct"] == gbp["upside_pct"]
+    assert pence["fair_value"] == pytest.approx(gbp["fair_value"] * 100, abs=1)
+
+
+def test_ohne_wechselkurs_kein_wert(kurse):
+    """Kein statischer Ersatzkurs: unbekannt bleibt unbekannt."""
+    assert calc_dcf_valuation(_in_waehrung(
+        1, currency="USD", financialCurrency="ARS")) is None
+
+
+def test_proxy_dcf_zaehlt_nicht_im_positions_score():
+    from services.position_scoring import calc_position_scores
+    from services.position_types import PositionMetrics, ValidationResult
+
+    def bewertung(dcf):
+        return calc_position_scores({}, {}, ValidationResult(),
+                                    PositionMetrics(), dcf_data=dcf).valuation
+    assert bewertung({"upside_pct": 50.0, "is_proxy_fcf": True}) is None
+    assert bewertung({"upside_pct": 50.0, "is_proxy_fcf": False}) == 85

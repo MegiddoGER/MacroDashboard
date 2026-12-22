@@ -292,13 +292,26 @@ _SIGNAL_INDIKATOREN: tuple = (
 )
 
 
+# Rohgrößen der Fundamental-Zeilen (Audit L4): Checklisten-Name → Schlüssel in
+# `signals`. Richtung und Beitrag kommen weiter aus der Checkliste, damit die
+# Schwellen nur in scoring.py stehen.
+_FUNDAMENTAL_ROHWERTE: dict[str, str] = {
+    "DCF Fair Value": "dcf_upside_pct",
+    "Bilanzqualität": "bilanz_score",
+    "Insider-Sentiment": "insider_netto_kaeufer",
+    "Institutioneller Anteil": "institutionell_pct",
+    "Analysten-Konsens": "analysten_mittel",
+    "Dividende": "ausschuettungsquote_pct",
+}
+
+
 def indikatoren_schreiben(db: Session, snapshot: AnalyseSnapshot, score_result) -> int:
     """Legt die Indikator-Zeilen eines Snapshots an.
 
     Primärquelle ist ScoreResult.signals (verlässlich). Ergänzend werden
-    Fundamental-Indikatoren aus der Checkliste übernommen, soweit sie dort
-    einen numerischen Beitrag tragen — _score_fundamental schreibt nichts nach
-    `signals`, andernfalls fehlten diese Indikatoren vollständig.
+    Fundamental-Indikatoren aus der Checkliste übernommen, soweit sie einen
+    Beitrag oder eine Rohgröße tragen. LIVE-Fundamentaldaten lassen sich nicht
+    nachträglich aufzeichnen, deshalb zählt auch der neutrale Fall (L4).
 
     Returns:
         Anzahl geschriebener Indikator-Zeilen.
@@ -360,18 +373,34 @@ def indikatoren_schreiben(db: Session, snapshot: AnalyseSnapshot, score_result) 
         kategorie = indikator_kategorie(name)
         if kategorie != "fundamental":
             continue
-        beitrag = beitrag_parsen(eintrag.get("Beitrag"))
-        if not beitrag:
-            continue  # Kein (oder neutraler) Beitrag → keine Prognose
+        beitrag_check = beitrag_parsen(eintrag.get("Beitrag"))
+        name = _name_normalisieren(name) or name
+        gemessen = _rohwert(signals, _FUNDAMENTAL_ROHWERTE.get(name))
+        if not beitrag_check and gemessen is None:
+            continue  # Weder Prognose noch Messwert
         db.add(AnalyseSnapshotIndikator(
             snapshot=snapshot,
-            indikator_name=_name_normalisieren(name) or name,
+            indikator_name=name,
             kategorie=kategorie,
             wert=str(eintrag.get("Wert", ""))[:200],
             signal_text=str(eintrag.get("Signal", ""))[:500],
             beitrag_raw=str(eintrag.get("Beitrag")),
-            beitrag_numeric=beitrag,
-            granularitaet=Granularitaet.INDIKATOR,
+            beitrag_numeric=beitrag_check,
+            wert_numeric=gemessen,
+            granularitaet=(Granularitaet.INFO if beitrag_check is None
+                           else Granularitaet.INDIKATOR),
+        ))
+        geschrieben += 1
+
+    # Die Serie teilt sich die Checklisten-Zeile mit der Ausschüttungsquote,
+    # eine Zeile trägt aber nur eine Rohgröße.
+    serie = _rohwert(signals, "dividenden_serie_jahre")
+    if serie is not None:
+        db.add(AnalyseSnapshotIndikator(
+            snapshot=snapshot, indikator_name="Dividenden-Serie",
+            kategorie="fundamental", wert=f"{serie:.0f} Jahre",
+            signal_text="neutral", beitrag_raw="Info",
+            wert_numeric=serie, granularitaet=Granularitaet.INFO,
         ))
         geschrieben += 1
 

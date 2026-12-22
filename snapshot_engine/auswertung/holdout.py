@@ -47,6 +47,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import Optional
 
+from dateutil.relativedelta import relativedelta
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -80,6 +81,10 @@ EMBARGO_TAGE = max(HORIZONTE_TAGE)
 
 _GRENZE_KEY = "auswertung_holdout_grenze"
 _ZUGRIFFE_KEY = "auswertung_holdout_zugriffe"
+# Eigene Grenze der LIVE-Reihe (Audit L5, Entscheidung D3 vom 2026-12-08):
+# alle LIVE-Zeilen liegen nach `_GRENZE_KEY`, wären also sämtlich Holdout.
+_LIVE_GRENZE_KEY = "auswertung_holdout_grenze_live"
+LIVE_TRAIN_MONATE = 6
 # Wann die Grenze gezogen wurde — nicht wo sie liegt. Der Unterschied ist der
 # Kern von `holdout_rueckwirkend()`.
 _FESTGELEGT_KEY = "auswertung_holdout_festgelegt_am"
@@ -160,6 +165,31 @@ def grenze_festlegen(db: Session, anteil: float = HOLDOUT_ANTEIL,
     logger.info(
         "Holdout-Grenze festgelegt: %s (Training bis dahin, Sperrzone %d Tage, "
         "Holdout ab %s).", grenze.date(), EMBARGO_TAGE, holdout_start.date())
+    return grenze
+
+
+def live_grenze_lesen() -> Optional[datetime]:
+    """Ende des LIVE-Trainings ab Score 2.3.0, oder None wenn nicht festgelegt.
+
+    Für `split_filter(..., grenze=live_grenze_lesen())`. Ältere LIVE-Zeilen
+    (score_version < 2.3.0) messen fehlerhafte Fundamentalwerte und gehören in
+    keine Auswertung der neuen Formel; das filtert der Aufrufer.
+    """
+    roh = get_setting(_LIVE_GRENZE_KEY)
+    return datetime.fromisoformat(roh) if roh else None
+
+
+def live_grenze_festlegen(start: datetime) -> datetime:
+    """Legt die LIVE-Grenze einmalig auf `start` + sechs Monate.
+
+    Wie bei `grenze_festlegen` gewinnt eine vorhandene Grenze.
+    """
+    vorhanden = live_grenze_lesen()
+    if vorhanden:
+        return vorhanden
+    grenze = start + relativedelta(months=LIVE_TRAIN_MONATE)
+    set_setting(_LIVE_GRENZE_KEY, grenze.isoformat())
+    logger.info("LIVE-Holdout-Grenze festgelegt: %s", grenze.date())
     return grenze
 
 

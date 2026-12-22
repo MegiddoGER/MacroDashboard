@@ -75,4 +75,4 @@ def test_positions_score_version_ist_erhoeht():
     """Aus denselben Eingaben entsteht ein anderer Teilscore — laut Konvention
     verlangt das eine neue Version, damit Snapshots zweier Bewertungsstände
     nicht gemeinsam gemittelt werden."""
-    assert POSITION_SCORE_VERSION == "1.2.0"
+    assert POSITION_SCORE_VERSION == "1.3.0"

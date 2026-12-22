@@ -154,3 +154,21 @@ def test_gate_weist_die_aktuelle_schwelle_als_rueckwirkend_aus():
     belegt für sie nichts, und das Ergebnis muss das sagen."""
     from snapshot_engine.auswertung import gate
     assert gate.SCHWELLE_BESTIMMT_AM is None
+
+
+# ---------------------------------------------------------------------------
+# Eigene Grenze der LIVE-Reihe (Audit L5)
+# ---------------------------------------------------------------------------
+
+def test_live_grenze_wird_einmal_festgelegt(monkeypatch):
+    from snapshot_engine.auswertung import holdout
+    ablage = {}
+    monkeypatch.setattr(holdout, "get_setting", ablage.get)
+    monkeypatch.setattr(holdout, "set_setting", ablage.__setitem__)
+
+    assert holdout.live_grenze_lesen() is None
+    erste = holdout.live_grenze_festlegen(datetime(2026, 12, 22))
+    assert erste == datetime(2027, 6, 22)
+    # Ein zweiter Aufruf verschiebt sie nicht.
+    assert holdout.live_grenze_festlegen(datetime(2027, 3, 1)) == erste
+    assert holdout.live_grenze_lesen() == erste
