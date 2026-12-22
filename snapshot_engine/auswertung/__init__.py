@@ -35,7 +35,8 @@ from snapshot_engine.auswertung.basis import (
     fehlerspanne_pp, kennzahlen_aus_returns, mit_basis, vorsprung_signifikant,
 )
 from snapshot_engine.auswertung.kennzahlen import (
-    bestand_ermitteln, kennzahlen_berechnen, vermischung_pruefen,
+    auf_version_begrenzen, bestand_ermitteln, kennzahlen_berechnen,
+    vermischung_pruefen, versionen_ermitteln,
 )
 from snapshot_engine.auswertung.indikator_stats import (
     indikator_leaderboard, kategorie_leaderboard,
@@ -59,6 +60,7 @@ __all__ = [
     "STATUS_ZU_WENIG_DATEN",
     "TRAIN",
     "anteil_steigend",
+    "auf_version_begrenzen",
     "basis_trefferquote",
     "bestand_ermitteln",
     "effektive_stichprobe",
@@ -69,6 +71,7 @@ __all__ = [
     "holdout_zugriffe",
     "mit_basis",
     "vermischung_pruefen",
+    "versionen_ermitteln",
     "vorsprung_signifikant",
     "indikator_leaderboard",
     "kalibrierung_berechnen",

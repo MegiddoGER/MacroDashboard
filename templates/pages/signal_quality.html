@@ -130,10 +130,11 @@
             <option value="HISTORISCH" {% if gewaehlter_datenmodus == 'HISTORISCH' %}selected{% endif %}>Nur historisch</option>
         </select>
     </div>
+    {% include "partials/score_version_auswahl.html" %}
     <div class="toolbar-end">
         <a class="btn btn-secondary" href="/signals/positionen?horizont={{ gewaehlter_horizont }}">
             Zum Positionspfad →</a>
-        <a class="btn btn-secondary" href="/signals/indikatoren?horizont={{ gewaehlter_horizont }}&datenmodus={{ gewaehlter_datenmodus }}">
+        <a class="btn btn-secondary" href="/signals/indikatoren?horizont={{ gewaehlter_horizont }}&datenmodus={{ gewaehlter_datenmodus }}&version={{ gewaehlte_version or '' }}">
             Zum Indikator-Leaderboard →</a>
     </div>
 </form>
@@ -445,11 +446,11 @@
 {% if gesamt_seiten > 1 %}
 <div class="pagination">
     {% if aktuelle_seite > 1 %}
-    <a class="btn btn-secondary" href="/signals?seite={{ aktuelle_seite - 1 }}&horizont={{ gewaehlter_horizont }}&datenmodus={{ gewaehlter_datenmodus }}">← Zurück</a>
+    <a class="btn btn-secondary" href="/signals?seite={{ aktuelle_seite - 1 }}&horizont={{ gewaehlter_horizont }}&datenmodus={{ gewaehlter_datenmodus }}&version={{ gewaehlte_version or '' }}">← Zurück</a>
     {% endif %}
     <span class="caption page-info">Seite {{ aktuelle_seite }} von {{ gesamt_seiten }}</span>
     {% if aktuelle_seite < gesamt_seiten %}
-    <a class="btn btn-secondary" href="/signals?seite={{ aktuelle_seite + 1 }}&horizont={{ gewaehlter_horizont }}&datenmodus={{ gewaehlter_datenmodus }}">Weiter →</a>
+    <a class="btn btn-secondary" href="/signals?seite={{ aktuelle_seite + 1 }}&horizont={{ gewaehlter_horizont }}&datenmodus={{ gewaehlter_datenmodus }}&version={{ gewaehlte_version or '' }}">Weiter →</a>
     {% endif %}
 </div>
 {% endif %}

@@ -14,10 +14,19 @@ damit nicht mehr.
 import logging
 
 from database import get_session
-from snapshot_engine.auswertung import kelly_parameter
+from snapshot_engine.auswertung import (
+    auf_version_begrenzen, kelly_parameter, versionen_ermitteln,
+)
 from snapshot_engine.auswertung.kennzahlen import vorsprung_im_training
+from snapshot_engine.models import Datenmodus
 
 logger = logging.getLogger(__name__)
+
+
+def _haupt_version(session, datenmodus: str | None = None) -> None:
+    """Rechnet nur auf der Score-Version mit dem größten Bestand."""
+    versionen = versionen_ermitteln(session, datenmodus)
+    auf_version_begrenzen(session, versionen[0][0] if versionen else None)
 
 
 def calc_hit_rate(days: int = 90) -> dict:
@@ -32,6 +41,7 @@ def calc_hit_rate(days: int = 90) -> dict:
     horizont = min(HORIZONTE_TAGE, key=lambda h: abs(h - days))
     session = get_session()
     try:
+        _haupt_version(session, Datenmodus.HISTORISCH)
         werte = vorsprung_im_training(session, horizont)
         return {
             "evaluated": werte.get("n_bewertbar", 0),
@@ -55,6 +65,7 @@ def kelly_kennzahlen() -> dict | None:
     """Trefferquote und Gewinn/Verlust-Verhältnis für die Positionsgrößen-Rechnung."""
     session = get_session()
     try:
+        _haupt_version(session)
         return kelly_parameter(session)
     except Exception as e:
         logger.error("kelly_kennzahlen fehlgeschlagen: %s", e, exc_info=True)

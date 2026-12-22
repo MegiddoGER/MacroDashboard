@@ -15,9 +15,10 @@ from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 
 from database import get_session
 from snapshot_engine.auswertung import (
-    MIN_STICHPROBE, bestand_ermitteln, indikator_leaderboard,
+    MIN_STICHPROBE, auf_version_begrenzen, bestand_ermitteln,
+    indikator_leaderboard,
     kalibrierung_berechnen, kalibrierung_bewerten, kategorie_leaderboard,
-    kennzahlen_berechnen, vermischung_pruefen,
+    kennzahlen_berechnen, vermischung_pruefen, versionen_ermitteln,
 )
 from snapshot_engine.auswertung.gate import gate_wirkung
 from snapshot_engine.auswertung.holdout import split_status
@@ -40,6 +41,16 @@ def _basis_kontext(request: Request, pfad: str) -> dict:
     }
 
 
+def _version_waehlen(session, gewuenscht: str, datenmodus: str | None = None,
+                     analyse_modus: str = AnalyseModus.NEUE_POSITION) -> dict:
+    """Legt die Session auf eine Score-Version fest; Vorgabe größter Bestand."""
+    versionen = versionen_ermitteln(session, datenmodus, analyse_modus)
+    namen = [v for v, _ in versionen]
+    gewaehlt = gewuenscht if gewuenscht in namen else (namen[0] if namen else None)
+    auf_version_begrenzen(session, gewaehlt)
+    return {"score_versionen": versionen, "gewaehlte_version": gewaehlt}
+
+
 # ---------------------------------------------------------------------------
 # Übersicht
 # ---------------------------------------------------------------------------
@@ -53,6 +64,7 @@ async def uebersicht(request: Request,
                      # praktisch die gesamte statistische Masse. ALLE bleibt
                      # wählbar, wird aber als Vermischung gekennzeichnet.
                      datenmodus: str = Query(Datenmodus.HISTORISCH),
+                     version: str = Query(""),
                      seite: int = Query(1, ge=1)):
     """Hauptseite: Kennzahlen, Kalibrierung und jüngste Snapshots."""
     templates = request.app.state.templates
@@ -63,7 +75,10 @@ async def uebersicht(request: Request,
         if horizont not in HORIZONTE_TAGE:
             horizont = HORIZONTE_TAGE[0]
 
+        gesamtbestand = bestand_ermitteln(session)   # über alle Versionen
+        versionswahl = _version_waehlen(session, version, modus)
         kennzahlen = kennzahlen_berechnen(session, datenmodus=modus)
+        kennzahlen["bestand"] = gesamtbestand
         kalibrierung = kalibrierung_berechnen(session, horizont=horizont, datenmodus=modus)
         fazit = kalibrierung_bewerten(kalibrierung)
 
@@ -95,6 +110,7 @@ async def uebersicht(request: Request,
 
         kontext = {
             **_basis_kontext(request, "/signals"),
+            **versionswahl,
             "kennzahlen": kennzahlen,
             "kalibrierung": kalibrierung,
             "kalibrierung_fazit": fazit,
@@ -131,7 +147,8 @@ async def uebersicht(request: Request,
 @router.get("/indikatoren", response_class=HTMLResponse)
 async def indikatoren(request: Request,
                       horizont: int = Query(30),
-                      datenmodus: str = Query(Datenmodus.HISTORISCH)):
+                      datenmodus: str = Query(Datenmodus.HISTORISCH),
+                      version: str = Query("")):
     """Bewertung jedes Einzelindikators gegen die unbedingte Basisrate."""
     templates = request.app.state.templates
     session = get_session()
@@ -143,6 +160,8 @@ async def indikatoren(request: Request,
 
         kontext = {
             **_basis_kontext(request, "/signals/indikatoren"),
+            "bestand": bestand_ermitteln(session),   # über alle Versionen
+            **_version_waehlen(session, version, modus),
             "indikatoren": indikator_leaderboard(session, horizont=horizont,
                                                  datenmodus=modus),
             "kategorien": kategorie_leaderboard(session, horizont=horizont,
@@ -151,7 +170,6 @@ async def indikatoren(request: Request,
             "vermischung": vermischung_pruefen(session, modus),
             "gewaehlter_horizont": horizont,
             "gewaehlter_datenmodus": datenmodus,
-            "bestand": bestand_ermitteln(session),
         }
 
         return templates.TemplateResponse(
@@ -170,7 +188,8 @@ async def indikatoren(request: Request,
 # ---------------------------------------------------------------------------
 
 @router.get("/positionen", response_class=HTMLResponse)
-async def positionen(request: Request, horizont: int = Query(30)):
+async def positionen(request: Request, horizont: int = Query(30),
+                     version: str = Query("")):
     """Auswertung der Snapshots aus dem Positionspfad.
 
     Getrennt von /signals, und das ist keine Kosmetik: dort bedeutet
@@ -190,6 +209,8 @@ async def positionen(request: Request, horizont: int = Query(30)):
 
         kontext = {
             **_basis_kontext(request, "/signals/positionen"),
+            **_version_waehlen(session, version,
+                               analyse_modus=AnalyseModus.BESTEHENDE_POSITION),
             "bestand": bestand(session),
             "kennzahlen": kennzahlen(session),
             "baender": score_baender(session, horizont=horizont),

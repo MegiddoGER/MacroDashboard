@@ -29,6 +29,13 @@
     </p>
 </div>
 
+{% if score_versionen %}
+<form method="get" action="/signals/positionen" class="card toolbar mb-4">
+    <input type="hidden" name="horizont" value="{{ gewaehlter_horizont }}">
+    {% include "partials/score_version_auswahl.html" %}
+</form>
+{% endif %}
+
 <!-- Bestand -->
 <div class="grid-4">
     <div class="metric-card">

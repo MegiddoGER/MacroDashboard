@@ -10,7 +10,8 @@ machen.
 import logging
 from collections import defaultdict
 
-from sqlalchemy.orm import Session
+from sqlalchemy import event, func
+from sqlalchemy.orm import Session, with_loader_criteria
 
 from snapshot_engine.models import (
     HORIZONTE_TAGE, AnalyseModus, AnalyseSnapshot, AnalyseSnapshotOutcome,
@@ -175,7 +176,6 @@ def bestand_ermitteln(db: Session) -> dict:
         # Welchen Zeitraum die Zahlen abdecken, war bisher nirgends ablesbar —
         # ohne diese Angabe ist nicht erkennbar, aus welcher Marktphase eine
         # Trefferquote stammt.
-        from sqlalchemy import func
         spanne = db.query(func.min(AnalyseSnapshot.snapshot_zeitpunkt),
                           func.max(AnalyseSnapshot.snapshot_zeitpunkt)).one()
         bestand["zeitraum_von"], bestand["zeitraum_bis"] = spanne
@@ -194,6 +194,37 @@ def bestand_ermitteln(db: Session) -> dict:
         logger.error("Bestandsermittlung fehlgeschlagen: %s", e, exc_info=True)
 
     return bestand
+
+
+def versionen_ermitteln(db: Session, datenmodus: str | None = None,
+                        analyse_modus: str = AnalyseModus.NEUE_POSITION
+                        ) -> list[tuple[str, int]]:
+    """Score-Versionen der Auswahl mit Snapshot-Anzahl, größter Bestand zuerst."""
+    query = (db.query(AnalyseSnapshot.score_version, func.count(AnalyseSnapshot.id))
+             .filter(AnalyseSnapshot.analyse_modus == analyse_modus)
+             .filter(AnalyseSnapshot.score_version.isnot(None)))
+    if datenmodus:
+        query = query.filter(AnalyseSnapshot.datenmodus == datenmodus)
+    return sorted(((v, n) for v, n in
+                   query.group_by(AnalyseSnapshot.score_version)),
+                  key=lambda z: -z[1])
+
+
+def auf_version_begrenzen(db: Session, version: str | None) -> None:
+    """Beschränkt jede weitere Snapshot-Abfrage dieser Session auf eine Version.
+
+    An der Session statt in jeder der rund fünfzehn Abfragen: eine vergessene
+    Stelle mischte sonst still zwei Bewertungssysteme.
+    """
+    if version is None:
+        return
+
+    @event.listens_for(db, "do_orm_execute")
+    def _filtern(ausfuehrung):
+        if ausfuehrung.is_select and not ausfuehrung.is_column_load:
+            ausfuehrung.statement = ausfuehrung.statement.options(
+                with_loader_criteria(AnalyseSnapshot,
+                                     AnalyseSnapshot.score_version == version))
 
 
 def vermischung_pruefen(db: Session, datenmodus: str | None = None) -> dict:

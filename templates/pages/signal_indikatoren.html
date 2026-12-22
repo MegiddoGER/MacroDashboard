@@ -55,6 +55,7 @@
             <option value="HISTORISCH" {% if gewaehlter_datenmodus == 'HISTORISCH' %}selected{% endif %}>Nur historisch</option>
         </select>
     </div>
+    {% include "partials/score_version_auswahl.html" %}
     <div class="toolbar-end">
         <a class="btn btn-secondary" href="/signals?horizont={{ gewaehlter_horizont }}&datenmodus={{ gewaehlter_datenmodus }}">← Zur Übersicht</a>
     </div>

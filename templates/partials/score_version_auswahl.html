@@ -1,0 +1,11 @@
+{# Auswahl der Score-Version in den Filterleisten unter /signals #}
+{% if score_versionen %}
+<div class="field">
+    <label class="form-label" for="version">Score-Version</label>
+    <select id="version" name="version" class="form-select" onchange="this.form.submit()">
+        {% for v, n in score_versionen %}
+        <option value="{{ v }}" {% if v == gewaehlte_version %}selected{% endif %}>{{ v }} ({{ "{:,}".format(n).replace(",", ".") }})</option>
+        {% endfor %}
+    </select>
+</div>
+{% endif %}
