@@ -297,7 +297,7 @@ def test_scoring_schreibt_die_rohwerte(monkeypatch):
     Schreibpfad erwartet."""
     from datetime import date
     import database
-    from services import fundamental, insider
+    from services import fundamental, insider, nettoemission
     from services.scoring import ScoreResult, _score_fundamental
 
     class _Sitzung:
@@ -319,6 +319,9 @@ def test_scoring_schreibt_die_rohwerte(monkeypatch):
     monkeypatch.setattr(database, "get_session", _Sitzung)
     monkeypatch.setattr(insider, "anzeige_kennzahl", lambda *a: {
         "kaeufer": 1, "verkaeufer": 4, "datenstand": date(2026, 9, 30)})
+    monkeypatch.setattr(nettoemission, "bewertung_laden", lambda t: {
+        "nettoemission": 0.0, "schwelle": 0.05, "ist_emittent": False,
+        "abzug": 0.0})
 
     result = ScoreResult()
     _score_fundamental({"sector": "Technology"}, "MSFT", result)
@@ -326,5 +329,6 @@ def test_scoring_schreibt_die_rohwerte(monkeypatch):
     assert {n: z.wert_numeric for n, z in zeilen.items()} == {
         "DCF Fair Value": -10.0, "Bilanzqualität": 1.0,
         "Insider-Sentiment": -3.0, "Institutioneller Anteil": 55.0,
-        "Analysten-Konsens": 2.4, "Dividende": 70.0, "Dividenden-Serie": 3.0}
+        "Analysten-Konsens": 2.4, "Dividende": 70.0, "Dividenden-Serie": 3.0,
+        "Nettoemission": 0.0}
     assert result.cat_scores["fundamental"] == 0

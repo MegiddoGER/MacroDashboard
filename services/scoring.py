@@ -43,6 +43,9 @@ from dataclasses import dataclass, field
 #           einem Quartal, Beta auf 0,5–2,0 begrenzt. Fehlt eine Eingabe oder
 #           liegt das Ergebnis über +200 %, zählt der DCF nicht. Betrifft nur
 #           `fundamental`, also keine HISTORISCH-Zeilen.
+#           Dazu ein Abzug für starke Emittenten (oberstes Fünftel der
+#           Nettoemission, 0,4 bis 1,0 Punkte je nach Größe), nachdem der
+#           Befund den Holdout bestanden hat.
 #   2.3.0 — Korrektur der Fundamentalwerte (Audit A1–A5) und des Fensters (A7).
 #           DCF auf dem Free Cashflow der Jahresabschlüsse (Mittel aus 2–3
 #           Jahren) statt auf Yahoos `freeCashflow`, in einer Währung, durch
@@ -624,6 +627,33 @@ def _score_smc(hist, result: ScoreResult):
 # Kategorie-Scoring: Fundamentaldaten
 # ---------------------------------------------------------------------------
 
+def _score_nettoemission(ticker: str, result: ScoreResult) -> None:
+    """Abzug für starke Aktienausgabe. Meidungsfilter, nie ein Pluspunkt.
+
+    Bestätigt auf dem Holdout am 2026-12-22 (CONTEXT.md §2t). `cat_max` wächst
+    nur mit dem Abzug, sonst drückte jede unauffällige Firma auf null.
+    """
+    from services.nettoemission import bewertung_laden
+    emission = bewertung_laden(ticker)
+    if not emission:
+        return
+    prozent = (float(np.exp(emission["nettoemission"])) - 1) * 100
+    result.signals["nettoemission_pct"] = round(prozent, 2)
+    abzug = emission["abzug"]
+    if abzug:
+        result.cat_scores["fundamental"] -= abzug
+        result.cat_max["fundamental"] += abzug
+        result.fundamental_text_parts.append(
+            f"Die Aktienzahl ist im letzten Geschäftsjahr um {prozent:.1f}% gestiegen, "
+            f"mehr als bei vier von fünf US-Firmen. Solche Titel schlugen den Markt seltener.")
+    result.checklist.append({"Indikator": "Nettoemission",
+        "Wert": f"{prozent:+.1f}% Aktien zum Vorjahr",
+        "Signal": ("Starke Aktienausgabe ↓" if abzug else
+                   "Starke Aktienausgabe, Umsatz zu klein oder unbekannt"
+                   if emission["ist_emittent"] else "Unauffällig"),
+        "Beitrag": f"-{abzug}" if abzug else "0"})
+
+
 def _score_fundamental(info, ticker, result: ScoreResult):
     """Bewertet Fundamentaldaten: DCF, Bilanz, Insider, Analysten, Dividende."""
     try:
@@ -709,6 +739,8 @@ def _score_fundamental(info, ticker, result: ScoreResult):
                 "Wert": f"{sec_insider['kaeufer']} Käufer / {sec_insider['verkaeufer']} Verkäufer",
                 "Signal": f"SEC Form 4, 6 Mon. bis {sec_insider['datenstand']:%d.%m.%Y}",
                 "Beitrag": "Info"})
+
+        _score_nettoemission(ticker, result)
 
         insider = get_insider_institutional(ticker)
 

@@ -2028,6 +2028,39 @@ als Grenze — so geschehen in §2r.
 
 ---
 
+## 2t. Der Holdout-Zugriff: die Nettoemission besteht (2026-12-22)
+
+Regel vorab festgelegt in Commit `19a90f5` (PLAN-2026-11-30.md, 3.1), danach
+genau ein Lauf: `py nettoemission_cli.py --holdout-einmalig`. Stichtage
+2025-07-19 bis 2026-09-23, 205.958 verwertete Zeilen, 90 Tage, z = 1,96.
+
+| Quintil | schlaegt Markt | Vorsprung | ± | Ertrag |
+|---|---|---|---|---|
+| 1 (Rueckkauf) | 47,6 % | +5,1 | 1,5 | +1,24 |
+| 2 | 44,7 % | +2,3 | 1,5 | +0,54 |
+| 3 | 44,7 % | +2,2 | 1,5 | +1,34 |
+| 4 | 40,8 % | −1,6 | 1,4 | +1,26 |
+| **5 (Emission)** | **34,5 %** | **−7,9** | **1,4** | **−4,36** |
+
+**Bestanden** (Regel: Quintil 5 um mehr als die Fehlerspanne unter der
+Marktbasis von 42,4 %). Nur Beschreibung, nicht Teil der Regel: der Spread ist
+in allen fuenf Groessenklassen positiv (+16,5 / +15,1 / +6,3 / +7,8 / +12,3).
+
+**Was das nicht zeigt:** 14 Monate einer einzigen Hausse, also nichts ueber
+andere Marktphasen. Und die Fehlerspanne ist zu eng, weil sie die zeitliche
+Ueberlappung korrigiert, nicht aber, dass Titel gemeinsam laufen.
+
+**Umgesetzt in Score 2.4.0:** Abzug von 0,4 bis 1,0 Punkten in `fundamental`
+fuer das oberste Fuenftel, Gewichte aus der TRAIN-Tabelle in §2s, unterstes
+Dezil ausgenommen (`services/nettoemission.py`). Von 596 LIVE-Titeln betrifft
+das derzeit 12.
+
+**Der Holdout ist damit verbraucht (1 Zugriff).** Die Gewichte duerfen nicht
+nach obiger Tabelle nachgestellt werden. Eine neue Bestaetigung kann nur aus
+LIVE-Snapshots kommen (Grenze 2027-06-22).
+
+---
+
 ## 3. Erledigt — nicht noch einmal bauen
 
 | Was | Wo |

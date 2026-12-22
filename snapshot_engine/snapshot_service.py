@@ -64,6 +64,7 @@ _INDIKATOR_KATEGORIEN: dict[str, str] = {
     "DCF Fair Value": "fundamental",
     "Bilanzqualität": "fundamental",
     "Insider-Sentiment": "fundamental",
+    "Nettoemission": "fundamental",
     "Kongress": "fundamental",
     "Kongress (Urgency)": "fundamental",
     "Interessenkonflikt (COI)": "fundamental",
@@ -302,6 +303,7 @@ _FUNDAMENTAL_ROHWERTE: dict[str, str] = {
     "Institutioneller Anteil": "institutionell_pct",
     "Analysten-Konsens": "analysten_mittel",
     "Dividende": "ausschuettungsquote_pct",
+    "Nettoemission": "nettoemission_pct",
 }
 
 

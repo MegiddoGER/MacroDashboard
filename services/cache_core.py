@@ -96,6 +96,7 @@ _perf_cache = TTLCache(maxsize=20, ttl=300)
 _sector_alloc_cache = TTLCache(maxsize=20, ttl=300)
 _risk_cache = TTLCache(maxsize=20, ttl=300)
 _hit_rate_cache = TTLCache(maxsize=10, ttl=3600)
+_emittenten_schwelle_cache = TTLCache(maxsize=1, ttl=86400)
 _components_perf_cache = TTLCache(maxsize=50, ttl=300)
 
 
@@ -301,6 +302,20 @@ def cached_hit_rate(days: int = 90):
     return calc_hit_rate(days)
 
 
+@cached(_emittenten_schwelle_cache, lock=_lock)
+def cached_emittenten_schwelle():
+    """Obere Fünftelgrenze der Nettoemission über alle US-Firmen im Bestand."""
+    from datetime import datetime
+
+    from database import get_session
+    from services.nettoemission import emittenten_schwelle
+    db = get_session()
+    try:
+        return emittenten_schwelle(db, datetime.now())
+    finally:
+        db.close()
+
+
 # ---------------------------------------------------------------------------
 # Cache Management
 # ---------------------------------------------------------------------------
@@ -316,6 +331,7 @@ def clear_all_caches():
         _calendar_summary_cache, _ticker_events_cache, _history_period_cache,
         _equity_cache, _perf_cache, _sector_alloc_cache, _risk_cache,
         _hit_rate_cache,
+        _emittenten_schwelle_cache,
         _components_perf_cache, _index_membership_cache,
         _sec_fundamentals_cache,
     ]:

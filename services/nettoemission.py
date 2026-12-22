@@ -60,10 +60,11 @@ from datetime import date, datetime, timedelta
 from math import log
 from typing import Iterable, Optional
 
+import numpy as np
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from database import NettoemissionKennzahl
+from database import KursHistorie, NettoemissionKennzahl
 from services.accruals import cik_zuordnung  # dieselbe Zuordnung, ein Abruf
 
 logger = logging.getLogger(__name__)
@@ -384,6 +385,83 @@ def nettoemission_je_ticker(db: Session,
     for reihe in reihen.values():
         reihe.sort(key=lambda p: p[0])
     return dict(reihen)
+
+
+# Gewicht des Abzugs je mittlerem Dollar-Umsatz pro Tag. Aus dem TRAININGSTEIL
+# (CONTEXT.md §2s, Spread je Groessendezil): voll in den Dezilen 2-5, danach
+# das Verhaeltnis zum vollen Spread. Ein Gefaelle, keine Kante. Nicht aus dem
+# Holdout: der hat den Befund bestaetigt und darf ihn nicht auch einstellen.
+_ABZUG_UMSATZ = (5.6e6, 11.8e6, 23.2e6, 46.0e6, 102.5e6, 309.1e6)
+_ABZUG_GEWICHT = (1.0, 0.6, 0.55, 0.5, 0.45, 0.4)
+# Darunter (unterstes Dezil) kein Abzug: kaum handelbar, Einzelausreisser
+# bestimmen dort die Statistik.
+MIN_UMSATZ = 1e5
+EMITTENTEN_AB_PERZENTIL = 80
+MAX_ALTER_TAGE = 730
+
+
+def abzug_gewicht(umsatz: Optional[float]) -> float:
+    """Staerke des Abzugs zwischen 0 und 1, fallend mit der Groesse."""
+    if umsatz is None or umsatz < MIN_UMSATZ:
+        return 0.0
+    return float(np.interp(log(umsatz), [log(u) for u in _ABZUG_UMSATZ],
+                           _ABZUG_GEWICHT))
+
+
+def emittenten_schwelle(db: Session, heute: datetime) -> Optional[float]:
+    """Ab dieser Nettoemission gehoert eine Firma zum obersten Fuenftel."""
+    juengste = [w for w in (_gueltig(reihe, heute) for reihe in
+                            nettoemission_je_ticker(db).values()) if w is not None]
+    if len(juengste) < 100:
+        return None
+    return float(np.percentile(juengste, EMITTENTEN_AB_PERZENTIL))
+
+
+def _gueltig(reihe: list[tuple[datetime, float]],
+             heute: datetime) -> Optional[float]:
+    """Juengster Wert, der seit gestern bekannt und nicht ueberholt ist."""
+    bekannt = [p for p in reihe if p[0] <= heute - timedelta(days=1)]
+    if not bekannt or (heute - bekannt[-1][0]).days > MAX_ALTER_TAGE:
+        return None
+    return bekannt[-1][1]
+
+
+def _dollar_umsatz(db: Session, ticker: str, tage: int = 60) -> Optional[float]:
+    zeilen = (db.query(KursHistorie.schluss, KursHistorie.volumen)
+              .filter(KursHistorie.ticker == ticker)
+              .order_by(KursHistorie.datum.desc()).limit(tage).all())
+    # Tage ohne Umsatz zaehlen mit, wie in auswertung/groesse.py.
+    werte = [k * v for k, v in zeilen if k is not None and v is not None]
+    return sum(werte) / len(werte) if werte else None
+
+
+def bewertung_laden(ticker: str) -> Optional[dict]:
+    """Nettoemission eines Titels fuer den Score, mit eigener Sitzung.
+
+    Returns:
+        {"nettoemission", "schwelle", "ist_emittent", "abzug"} oder None ohne
+        US-Emittenten oder gueltige Kennzahl.
+    """
+    from database import get_session
+    from services.cache_core import cached_emittenten_schwelle
+    from services.ticker_zuordnung import us_ticker_fuer
+    db = get_session()
+    try:
+        us_ticker = us_ticker_fuer(db, ticker)
+        if us_ticker is None:
+            return None
+        wert = _gueltig(nettoemission_je_ticker(db, [us_ticker]).get(us_ticker, []),
+                        datetime.now())
+        schwelle = cached_emittenten_schwelle()
+        if wert is None or schwelle is None:
+            return None
+        emittent = wert > schwelle
+        return {"nettoemission": wert, "schwelle": schwelle,
+                "ist_emittent": emittent,
+                "abzug": (round(abzug_gewicht(_dollar_umsatz(db, us_ticker)), 2)
+                          if emittent else 0.0)}
+    finally:
+        db.close()
 
 
 def faellige_ticker(db: Session, heute: date) -> list[str]:
