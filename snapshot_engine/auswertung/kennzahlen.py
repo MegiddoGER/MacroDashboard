@@ -20,6 +20,7 @@ from snapshot_engine.auswertung.basis import (
     MIN_STICHPROBE, anteil_schlaegt_markt, anteil_steigend,
     kennzahlen_aus_returns, mit_basis, mit_ueberrendite,
 )
+from snapshot_engine.auswertung.holdout import TRAIN, grenze_lesen, split_filter
 from snapshot_engine.benchmark import ueberrendite
 
 logger = logging.getLogger(__name__)
@@ -32,7 +33,8 @@ RICHTUNG_JE_SIGNAL: dict[str, int | None] = {
 
 
 def _ausgewertete_paare(db: Session, datenmodus: str | None = None,
-                        horizont: int | None = None) -> list[tuple]:
+                        horizont: int | None = None,
+                        teil: str | None = None) -> list[tuple]:
     """Lädt die ausgewerteten Beobachtungen als schlanke Tupel.
 
     Rückgabe je Zeile: (ticker, richtungssignal, outcome_return,
@@ -61,7 +63,27 @@ def _ausgewertete_paare(db: Session, datenmodus: str | None = None,
         query = query.filter(AnalyseSnapshot.datenmodus == datenmodus)
     if horizont:
         query = query.filter(AnalyseSnapshotOutcome.horizont_tage == horizont)
-    return query.all()
+    return split_filter(query, teil, grenze_lesen() if teil else None).all()
+
+
+def vorsprung_im_training(db: Session, horizont: int) -> dict:
+    """Vorsprung aller gerichteten Signale vor Basisrate und Markt (Audit W6).
+
+    Nur HISTORISCH und nur der Trainingsteil: eine Zahl, die bei jedem Aufruf
+    der Startseite sichtbar ist, darf den Holdout nicht enthalten.
+    """
+    zeilen = _ausgewertete_paare(db, Datenmodus.HISTORISCH, horizont, TRAIN)
+    returns = [r for _, _, r, _, _ in zeilen]
+    richtungen = [RICHTUNG_JE_SIGNAL.get(s) for _, s, _, _, _ in zeilen]
+    ueberrenditen = [ueberrendite(r, b) for _, _, r, _, b in zeilen]
+    return mit_ueberrendite(
+        mit_basis(
+            kennzahlen_aus_returns(returns, [t for _, _, _, t, _ in zeilen],
+                                   horizont_tage=horizont,
+                                   richtungen=richtungen),
+            anteil_steigend(returns), richtungen),
+        ueberrenditen, richtungen, anteil_schlaegt_markt(ueberrenditen),
+        horizont_tage=horizont)
 
 
 def kennzahlen_berechnen(db: Session, datenmodus: str | None = None,

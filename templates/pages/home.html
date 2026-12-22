@@ -285,12 +285,14 @@
 
     <!-- AI Hit-Rate -->
     <div class="card card-fill">
-        <h5> Maschinelle Signal-Trefferquote</h5>
-        {% if hit_rate and hit_rate.overall_hit_rate is not none %}
-        <p class="caption">Anteil der Snapshots, deren Richtung nach {{ hit_rate.horizon_days }} Tagen stimmte.</p>
+        <h5> Vorsprung der Signale</h5>
+        {% if hit_rate and hit_rate.get('lead_pp') is not none %}
+        <p class="caption">Treffer der Kauf- und Verkaufssignale nach {{ hit_rate.horizon_days }} Tagen, verglichen mit derselben Mischung ohne Prognose. Historischer Trainingsteil, nur technische Signale.</p>
         <div class="metric-card metric-hero mt-3">
-            <div class="metric-label">Trefferquote ({{ hit_rate.horizon_days }}T)</div>
-            <div class="metric-value">{{ "%.1f"|format(hit_rate.overall_hit_rate) }} %</div>
+            <div class="metric-label">Gegen die Basisrate ({{ hit_rate.horizon_days }}T)</div>
+            <div class="metric-value">{{ "%+.1f"|format(hit_rate.lead_pp) }} pp</div>
+            <div class="metric-delta neutral">{{ "%.1f"|format(hit_rate.overall_hit_rate) }} % Treffer, Basisrate {{ "%.1f"|format(hit_rate.base_rate) }} %{% if hit_rate.lead_error_pp is not none %} · Fehlerspanne ±{{ "%.1f"|format(hit_rate.lead_error_pp) }}{% endif %}</div>
+            {% if hit_rate.market_lead_pp is not none %}<div class="metric-delta neutral">Gegen den Markt {{ "%+.1f"|format(hit_rate.market_lead_pp) }} pp{% if hit_rate.market_error_pp is not none %} (±{{ "%.1f"|format(hit_rate.market_error_pp) }}){% endif %}</div>{% endif %}
             <div class="metric-delta neutral">{{ "{:,}".format(hit_rate.evaluated).replace(",", ".") }} ausgewertet · n<sub>eff</sub> ≈ {{ "{:,}".format(hit_rate.effective_n).replace(",", ".") }}</div>
         </div>
         {% else %}

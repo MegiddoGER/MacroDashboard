@@ -112,19 +112,3 @@ def kelly_parameter(db: Session, horizont: int = KELLY_HORIZONT_TAGE,
     except Exception as e:
         logger.error("Kelly-Parameter fehlgeschlagen: %s", e, exc_info=True)
         return None
-
-
-def trefferquote(db: Session, horizont: int = 30,
-                 datenmodus: str | None = None) -> dict:
-    """Kompakte Trefferquote (Ersatz für signal_history.calc_hit_rate)."""
-    paare = _paare(db, horizont, datenmodus)
-    kennzahlen = kennzahlen_aus_returns(
-        [z[4] for z in paare], [z[5] for z in paare], horizont_tage=horizont)
-
-    return {
-        "horizont_tage": horizont,
-        "trefferquote": kennzahlen.get("trefferquote"),
-        "ausgewertet": kennzahlen.get("n", 0),
-        "n_effektiv": kennzahlen.get("n_effektiv", 0),
-        "status": kennzahlen.get("status"),
-    }

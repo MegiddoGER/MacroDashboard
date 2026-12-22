@@ -15,13 +15,15 @@ import logging
 
 from database import get_session
 from snapshot_engine.auswertung import kelly_parameter
-from snapshot_engine.auswertung.risk_adjusted import trefferquote
+from snapshot_engine.auswertung.kennzahlen import vorsprung_im_training
 
 logger = logging.getLogger(__name__)
 
 
 def calc_hit_rate(days: int = 90) -> dict:
-    """Trefferquote (Signatur wie zuvor).
+    """Trefferquote mit Bezugspunkt: Vorsprung vor Basisrate und Markt.
+
+    Nur der Trainingsteil der historischen Reihe, siehe `vorsprung_im_training`.
 
     `days` wird auf den nächstgelegenen verfügbaren Horizont abgebildet.
     """
@@ -30,12 +32,17 @@ def calc_hit_rate(days: int = 90) -> dict:
     horizont = min(HORIZONTE_TAGE, key=lambda h: abs(h - days))
     session = get_session()
     try:
-        werte = trefferquote(session, horizont=horizont)
+        werte = vorsprung_im_training(session, horizont)
         return {
-            "evaluated": werte.get("ausgewertet", 0),
+            "evaluated": werte.get("n_bewertbar", 0),
             "overall_hit_rate": werte.get("trefferquote"),
             "horizon_days": horizont,
             "effective_n": werte.get("n_effektiv", 0),
+            "base_rate": werte.get("basis_trefferquote"),
+            "lead_pp": werte.get("vorsprung_pp"),
+            "lead_error_pp": werte.get("vorsprung_fehler_pp"),
+            "market_lead_pp": werte.get("markt_vorsprung_pp"),
+            "market_error_pp": werte.get("markt_fehler_pp"),
         }
     except Exception as e:
         logger.error("calc_hit_rate fehlgeschlagen: %s", e, exc_info=True)
