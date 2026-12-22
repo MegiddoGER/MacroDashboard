@@ -17,7 +17,8 @@ und ohne einen einzigen Snapshot.
 staerksten Emittenten. `spread_pp` ist Q1 minus Q5; positiv heisst
 „Hypothese bestaetigt".
 
-**Der Lauf geht auf TRAIN.** Der Holdout bleibt bei null Zugriffen.
+**Der Lauf geht auf TRAIN.** Nur `--holdout-einmalig` benutzt den Holdout; der
+Schalter verweigert jeden zweiten Lauf.
 
 **Die Groessentrennung (`--groessentrennung`)** ist die erste der beiden
 Gegenproben, die §2p sich selbst auferlegt hat. Emittenten sind systematisch
@@ -204,6 +205,73 @@ def _schichttabelle(ergebnis: dict) -> None:
               "Welche das sind, entscheidet, ob etwas uebrig bleibt.")
 
 
+def holdout_bestanden(ergebnis: dict) -> bool | None:
+    """Die vor dem Lauf festgelegte Regel (PLAN-2026-11-30.md, 3.1).
+
+    Bestanden, wenn Quintil 5 (staerkste Emittenten) den Index auf 90 Tage
+    seltener schlaegt als der Durchschnitt, um mehr als die 95-%-Fehlerspanne.
+    Alles andere aus dem Lauf ist Beschreibung und entscheidet nichts.
+    """
+    q5 = next((z for z in ergebnis["quintile"] if z["quintil"] == 5), None)
+    if q5 is None or q5.get("fehlerspanne_korrigiert_pp") is None:
+        return None
+    return q5["markt_vorsprung_pp"] < -q5["fehlerspanne_korrigiert_pp"]
+
+
+def _holdout_lauf(db, tickers: list[str], probe: bool) -> int:
+    """Der einmalige Bestaetigungslauf; `probe` geht denselben Weg auf TRAIN."""
+    from datetime import timedelta
+
+    from snapshot_engine.auswertung.holdout import (
+        EMBARGO_TAGE, HOLDOUT, TRAIN, grenze_lesen, holdout_zugriff_vermerken,
+        holdout_zugriffe,
+    )
+    from snapshot_engine.auswertung.kurspanel import panel_bauen
+    from snapshot_engine.auswertung.nettoemission import (
+        nettoemission_auswerten, nettoemission_nach_groesse,
+    )
+
+    grenze = grenze_lesen()
+    if grenze is None:
+        print("Keine Holdout-Grenze festgelegt.")
+        return 1
+    if not probe and holdout_zugriffe():
+        print(f"Abgelehnt: der Holdout wurde schon {holdout_zugriffe()}-mal "
+              "benutzt. Eine zweite Messung waere keine Bestaetigung mehr.")
+        return 1
+
+    # Die Probe deckt ein gleich langes Fenster am Ende des Trainings ab.
+    start = grenze + timedelta(days=EMBARGO_TAGE)
+    von = grenze - timedelta(days=430) if probe else start
+    bis = grenze - timedelta(days=1) if probe else None
+    panel = panel_bauen(db, tickers, 90, von=von, bis=bis)
+    if len(panel) < 10_000:
+        print(f"Abgebrochen vor dem Zugriff: nur {len(panel)} Beobachtungen.")
+        return 1
+    print(f"  Panel: {len(panel):,} Beobachtungen, Stichtage "
+          f"{min(b.zeitpunkt for b in panel):%Y-%m-%d} bis "
+          f"{max(b.zeitpunkt for b in panel):%Y-%m-%d}")
+
+    teil = TRAIN if probe else HOLDOUT
+    if not probe:
+        holdout_zugriff_vermerken("Nettoemission, Quintil 5, 90 Tage (D4)")
+    ergebnis = nettoemission_auswerten(db, horizont=90, teil=teil, panel=panel,
+                                       mit_kursnaehe=False, z_tests=1)
+    print(f"\n  Teil: {teil} · Marktbasis {ergebnis['basis_markt']}% · "
+          f"verwertet {ergebnis['n_gesamt']:,} · z = {ergebnis['z_korrigiert']}")
+    _quintiltabelle(ergebnis["quintile"])
+    print(f"\n  Spread Q1 - Q5: {ergebnis['spread_pp']} pp, "
+          f"Ertrag: {ergebnis['ertrag_spread_pp']} pp")
+    urteil = {True: "BESTANDEN", False: "NICHT BESTANDEN",
+              None: "KEIN URTEIL"}[holdout_bestanden(ergebnis)]
+    print(f"\n  {'PROBE auf TRAIN' if probe else 'HOLDOUT'}: {urteil}")
+
+    print("\n  Nur zur Beschreibung, ohne Einfluss auf das Urteil:")
+    _schichttabelle(nettoemission_nach_groesse(
+        db, horizont=90, teil=teil, panel=panel, z_tests=1))
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Nettoemission auf dem erweiterten Universum.")
@@ -217,6 +285,10 @@ def main() -> int:
                              "Marktbasis (§2p, offener Einwand 1).")
     parser.add_argument("--klassen", type=int, default=5,
                         help="Zahl der Groessenschichten (Vorgabe 5).")
+    parser.add_argument("--holdout-einmalig", action="store_true",
+                        help="Verbraucht den Holdout. Geht genau einmal.")
+    parser.add_argument("--holdout-probe", action="store_true",
+                        help="Derselbe Lauf auf dem Ende des Trainingsteils.")
     parser.add_argument("-v", "--ausfuehrlich", action="store_true")
     args = parser.parse_args()
 
@@ -248,6 +320,9 @@ def main() -> int:
         if args.stichprobe:
             tickers = tickers[:args.stichprobe]
         print(f"Universum: {len(tickers):,} Ticker\n")
+
+        if args.holdout_einmalig or args.holdout_probe:
+            return _holdout_lauf(db, tickers, probe=args.holdout_probe)
 
         # Sidak ueber ALLE Zellen des Laufs, nicht je Horizont — sonst ist die
         # Korrektur zu mild. Fuenf Quintile je Horizont; bei der

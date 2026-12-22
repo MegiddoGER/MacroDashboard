@@ -293,3 +293,27 @@ def test_fehlende_werte_ergeben_keinen_spread():
     zeilen = [{"quintil": 1, "markt_trefferquote": None},
               {"quintil": 5, "markt_trefferquote": 48.0}]
     assert _spread(zeilen, "markt_trefferquote") is None
+
+
+# ---------------------------------------------------------------------------
+# Der einmalige Holdout-Lauf
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("vorsprung, spanne, erwartet", [
+    (-3.0, 1.5, True), (-1.0, 1.5, False), (3.0, 1.5, False), (-3.0, None, None)])
+def test_holdout_regel(vorsprung, spanne, erwartet):
+    from nettoemission_cli import holdout_bestanden
+    assert holdout_bestanden({"quintile": [
+        {"quintil": 1, "markt_vorsprung_pp": -9.0, "fehlerspanne_korrigiert_pp": 1.0},
+        {"quintil": 5, "markt_vorsprung_pp": vorsprung,
+         "fehlerspanne_korrigiert_pp": spanne}]}) is erwartet
+
+
+def test_zweiter_holdout_lauf_wird_verweigert(monkeypatch):
+    import nettoemission_cli
+    from snapshot_engine.auswertung import holdout, kurspanel
+    monkeypatch.setattr(holdout, "grenze_lesen", lambda: datetime(2025, 4, 20))
+    monkeypatch.setattr(holdout, "holdout_zugriffe", lambda: 1)
+    monkeypatch.setattr(kurspanel, "panel_bauen",
+                        lambda *a, **k: pytest.fail("darf nicht messen"))
+    assert nettoemission_cli._holdout_lauf(None, ["AAA"], probe=False) == 1

@@ -109,6 +109,10 @@ JAHRESDAUER = (350, 385)
 # JAHRESDAUER, weil ein Geschaeftsjahreswechsel die Enden verschiebt.
 PAARABSTAND = (330, 400)
 
+# So lange nach dem letzten Periodenende kann der naechste Jahresabschluss
+# fruehestens vorliegen: ein Jahr plus gut zwei Wochen bis zur Einreichung.
+FAELLIG_NACH_TAGEN = 380
+
 # Groessere Spruenge sind keine Emission, sondern ein Ereignis anderer Art:
 # ein Split, den ein Filer NICHT rueckwirkend angewandt hat, eine Fusion, ein
 # Reverse Split. exp(1.0) ist Faktor 2,7 und exp(-1.0) Faktor 0,37 — jenseits
@@ -383,12 +387,11 @@ def nettoemission_je_ticker(db: Session,
 
 
 def faellige_ticker(db: Session, heute: date) -> list[str]:
-    """Ticker, deren jüngste Jahresperiode mindestens ein Jahr zurückliegt.
+    """Ticker, für die ein neuer Jahresabschluss vorliegen kann.
 
-    Alle übrigen können noch keinen neuen Jahresabschluss eingereicht haben;
-    sie abzufragen kostete rund zwei Stunden ohne ein mögliches Ergebnis.
+    Die übrigen abzufragen kostete rund zwei Stunden ohne mögliches Ergebnis.
     """
-    schwelle = datetime.combine(heute - timedelta(days=PAARABSTAND[0]),
+    schwelle = datetime.combine(heute - timedelta(days=FAELLIG_NACH_TAGEN),
                                 datetime.min.time())
     return [t for (t,) in db.query(NettoemissionKennzahl.ticker)
             .group_by(NettoemissionKennzahl.ticker)
