@@ -35,6 +35,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
+from database import utc_jetzt
 from services.position_types import PositionSide, RecommendationType
 from services.position_scoring import POSITION_GEWICHTE, POSITION_SCORE_VERSION
 from snapshot_engine.models import (
@@ -214,7 +215,7 @@ def position_snapshot_erfassen(
                     "nicht erfasst.", ticker)
         return None
 
-    zeitpunkt = zeitpunkt or datetime.utcnow()
+    zeitpunkt = zeitpunkt or utc_jetzt()
 
     empfehlung = getattr(analysis.recommendation, "primary", None)
     richtung = richtung_aus_empfehlung(empfehlung, side=analysis.side)
@@ -310,7 +311,7 @@ def ist_position_snapshot_faellig(
     Fällig ist eine Position, wenn noch kein Snapshot existiert, der kürzeste
     Horizont abgelaufen ist, oder sich das Richtungssignal geändert hat.
     """
-    zeitpunkt = zeitpunkt or datetime.utcnow()
+    zeitpunkt = zeitpunkt or utc_jetzt()
 
     letzter = (
         db.query(AnalyseSnapshot)

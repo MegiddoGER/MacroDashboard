@@ -26,6 +26,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
+from database import utc_jetzt
 from services.scoring import SCORE_VERSION
 from snapshot_engine.models import (
     HORIZONTE_TAGE, AnalyseModus, AnalyseSnapshot, AnalyseSnapshotIndikator,
@@ -456,7 +457,7 @@ def signal_erfassen(
         logger.warning("signal_erfassen(%s): ungültiger Kurs %s — verworfen.", ticker, kurs)
         return None
 
-    zeitpunkt = zeitpunkt or datetime.utcnow()
+    zeitpunkt = zeitpunkt or utc_jetzt()
 
     snapshot = AnalyseSnapshot(
         ticker=ticker.upper(),
@@ -530,7 +531,7 @@ def ist_snapshot_faellig(db: Session, ticker: str,
         Gating geändert hat (echtes neues Ereignis; nur LIVE, siehe
         `_letzte_gating_richtung`).
     """
-    zeitpunkt = zeitpunkt or datetime.utcnow()
+    zeitpunkt = zeitpunkt or utc_jetzt()
 
     letzter = (
         db.query(AnalyseSnapshot)
@@ -617,7 +618,7 @@ def gating_lauf(db: Session, tickers: Optional[list[str]] = None) -> dict:
 
     eingereiht = 0
     ohne_daten = 0
-    jetzt = datetime.utcnow()
+    jetzt = utc_jetzt()
 
     for ticker in tickers:
         if ticker in bereits_offen:
@@ -893,7 +894,7 @@ def outcomes_nachtragen(db: Session, limit: int = 500) -> int:
     """
     from services.market_data_batch import batch_download_ohlcv, kurs_am_stichtag
 
-    jetzt = datetime.utcnow()
+    jetzt = utc_jetzt()
 
     # Vorfilter in SQL (`_bewertbar_ab` liegt immer > 1 Tag nach Fälligkeit),
     # die genaue Grenze in Python.

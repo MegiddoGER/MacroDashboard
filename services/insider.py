@@ -67,7 +67,7 @@ from typing import Iterable, Optional
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from database import InsiderGeschaeft
+from database import InsiderGeschaeft, utc_jetzt
 
 logger = logging.getLogger(__name__)
 
@@ -408,7 +408,7 @@ def insider_backfill(db: Session, tickers: Iterable[str],
             (a, s) for a, s in db.query(InsiderGeschaeft.accession,
                                         InsiderGeschaeft.sec_sk).all()
         }
-        jetzt = datetime.utcnow()
+        jetzt = utc_jetzt()
         neu = 0
         for zeile in zeilen:
             if (zeile["accession"], zeile["sec_sk"]) in bekannt:

@@ -42,7 +42,7 @@ from typing import Iterable, Optional
 
 from sqlalchemy.orm import Session
 
-from database import EarningsEvent
+from database import EarningsEvent, utc_jetzt
 
 logger = logging.getLogger(__name__)
 
@@ -186,7 +186,7 @@ def earnings_backfill(db: Session, tickers: Iterable[str],
             .filter(EarningsEvent.ticker == ticker).all()
         }
 
-        jetzt = datetime.utcnow()
+        jetzt = utc_jetzt()
         neu = 0
         for e in ereignisse:
             if e["datum"] in bekannt:

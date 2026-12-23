@@ -12,7 +12,7 @@ Architektur:
 
 import json
 import os
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Optional
 
 from sqlalchemy import (
@@ -60,6 +60,11 @@ if "sqlite" in DATABASE_URL:
         cursor.close()
 
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+
+
+def utc_jetzt() -> datetime:
+    """UTC ohne Zeitzone, wie alle Zeitstempel in der DB stehen."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def get_session():

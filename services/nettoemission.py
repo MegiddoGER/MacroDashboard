@@ -64,7 +64,7 @@ import numpy as np
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from database import KursHistorie, NettoemissionKennzahl
+from database import KursHistorie, NettoemissionKennzahl, utc_jetzt
 from services.accruals import cik_zuordnung  # dieselbe Zuordnung, ein Abruf
 
 logger = logging.getLogger(__name__)
@@ -326,7 +326,7 @@ def nettoemission_backfill(db: Session, tickers: Iterable[str],
             p for (p,) in db.query(NettoemissionKennzahl.periode_ende)
             .filter(NettoemissionKennzahl.ticker == ticker).all()
         }
-        jetzt = datetime.utcnow()
+        jetzt = utc_jetzt()
         neu = 0
         for k in kennzahlen:
             if k["periode_ende"] in bekannt:

@@ -72,7 +72,7 @@ Punkt 4 des Plans (Gewichte umverteilen) ändert auf den 141 LIVE-Zeilen **nicht
 - **Timing** (0 bis 100): Trend = SMA 200, Cross, POC, vorzeichentreu; Überdehnung = RSI, Stochastik, %B, VWMA. Beide auf gleiche Streuung gebracht, je eine Stimme. Die Streuungen kommen fest aus TRAIN.
 - **Substanz** (0 bis 100): Bilanzqualität, DCF als Rang, Abzug Nettoemission.
 - **Die Empfehlung folgt der Substanz**, Timing steht als Beschreibung daneben.
-- FVG und EQH/EQL zählen heute im Trend mit und werden reine Anzeige (ungemessen in dieser Vorlage).
+- FVG zählt heute im Trend mit und wird reine Anzeige (hier nicht gemessen).
 
 **Folge für die Signal-Engine:** HISTORISCH kann nur Timing nachrechnen, LIVE hätte beides. `confidence` braucht deshalb eine feste Bedeutung. Vorschlag: Timing und Substanz als zwei Felder speichern und getrennt auswerten. Die Kategorieschlüssel (`trend`, `oscillator`, `volume`, `fundamental`, `sentiment`) bleiben, weil `gate.py`, `neugewichtung.py` und die Vorlagen sie lesen. Der Umbau braucht eine Migration der Snapshot-Tabelle und beginnt eine neue Messreihe.
 

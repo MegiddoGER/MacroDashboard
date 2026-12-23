@@ -46,7 +46,7 @@ from typing import Iterable, Optional
 
 from sqlalchemy.orm import Session
 
-from database import AnalystenRevision
+from database import AnalystenRevision, utc_jetzt
 
 logger = logging.getLogger(__name__)
 
@@ -192,7 +192,7 @@ def revisionen_backfill(db: Session, tickers: Iterable[str],
             .filter(AnalystenRevision.ticker == ticker).all()
         }
 
-        jetzt = datetime.utcnow()
+        jetzt = utc_jetzt()
         neu = 0
         for h in handlungen:
             if (h["datum"], h["firma"]) in bekannt:

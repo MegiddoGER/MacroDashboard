@@ -51,7 +51,7 @@ from dateutil.relativedelta import relativedelta
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from database import get_setting, set_setting
+from database import get_setting, set_setting, utc_jetzt
 from snapshot_engine.models import (
     HORIZONTE_TAGE, AnalyseModus, AnalyseSnapshot,
 )
@@ -159,7 +159,7 @@ def grenze_festlegen(db: Session, anteil: float = HOLDOUT_ANTEIL,
         return None
 
     set_setting(_GRENZE_KEY, grenze.isoformat())
-    set_setting(_FESTGELEGT_KEY, datetime.utcnow().isoformat())
+    set_setting(_FESTGELEGT_KEY, utc_jetzt().isoformat())
     if neu:
         set_setting(_ZUGRIFFE_KEY, "0")
     logger.info(

@@ -39,7 +39,7 @@ from typing import Iterable, Optional, Sequence
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from database import KursHistorie
+from database import KursHistorie, utc_jetzt
 
 logger = logging.getLogger(__name__)
 
@@ -140,7 +140,7 @@ def zeilen_speichern(db: Session, ticker: str, zeilen: Sequence[tuple],
                     ticker)
         return 0
 
-    zeitpunkt = geladen_am or datetime.utcnow()
+    zeitpunkt = geladen_am or utc_jetzt()
 
     db.query(KursHistorie).filter(KursHistorie.ticker == ticker).delete(
         synchronize_session=False)

@@ -13,7 +13,7 @@ from datetime import datetime
 from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 
-from database import get_session
+from database import get_session, utc_jetzt
 from snapshot_engine.auswertung import (
     MIN_STICHPROBE, auf_version_begrenzen, bestand_ermitteln,
     indikator_leaderboard,
@@ -356,7 +356,7 @@ async def ticker_hinzufuegen(request: Request, ticker: str = Form(...),
         else:
             session.add(SnapshotKonfiguration(
                 ticker=symbol, aktiv=True, modus=modus,
-                hinzugefuegt_am=datetime.utcnow()))
+                hinzugefuegt_am=utc_jetzt()))
         session.commit()
 
         return HTMLResponse(

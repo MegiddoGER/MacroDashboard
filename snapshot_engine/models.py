@@ -31,7 +31,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from database import Base, engine, get_session, get_setting, set_setting
+from database import Base, engine, get_session, get_setting, set_setting, utc_jetzt
 
 logger = logging.getLogger(__name__)
 
@@ -357,7 +357,7 @@ class SnapshotKonfiguration(Base):
     grund: Mapped[Optional[str]] = mapped_column(Text)
     zeitfenster_tage: Mapped[Optional[int]] = mapped_column(Integer, default=7)
     hinzugefuegt_am: Mapped[Optional[datetime]] = mapped_column(
-        DateTime, default=datetime.utcnow)
+        DateTime, default=utc_jetzt)
 
     def to_dict(self) -> dict:
         return {
@@ -383,7 +383,7 @@ class SignalLiveQueue(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     ticker: Mapped[str] = mapped_column(Text, nullable=False, index=True)
     eingereiht_am: Mapped[datetime] = mapped_column(
-        DateTime, nullable=False, default=datetime.utcnow)
+        DateTime, nullable=False, default=utc_jetzt)
     status: Mapped[str] = mapped_column(
         Text, nullable=False, default=BackfillStatus.AUSSTEHEND, index=True)
     versuche: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -405,7 +405,7 @@ class SignalBackfillJob(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     status: Mapped[str] = mapped_column(
         Text, nullable=False, default=BackfillStatus.AUSSTEHEND, index=True)
-    gestartet_am: Mapped[Optional[datetime]] = mapped_column(DateTime, default=datetime.utcnow)
+    gestartet_am: Mapped[Optional[datetime]] = mapped_column(DateTime, default=utc_jetzt)
     beendet_am: Mapped[Optional[datetime]] = mapped_column(DateTime)
 
     # Eingefrorenes Ticker-Universum — macht den Lauf deterministisch, auch wenn
@@ -682,7 +682,7 @@ def _konfiguration_initialisieren():
                 aktiv=True,
                 modus=KonfigModus.EINSCHLIESSEN,
                 grund="Aus watchlist.json initialisiert",
-                hinzugefuegt_am=datetime.utcnow(),
+                hinzugefuegt_am=utc_jetzt(),
             ))
             anzahl += 1
 
@@ -739,7 +739,7 @@ def _migrate_legacy_signal_data():
     try:
         alt_signale = session.query(SignalRecord).all()
         if not alt_signale:
-            set_setting(_MIGRATIONS_FLAG, datetime.utcnow().isoformat(timespec="seconds"))
+            set_setting(_MIGRATIONS_FLAG, utc_jetzt().isoformat(timespec="seconds"))
             logger.info("Signal-Engine: Keine Altdaten zu migrieren.")
             return
 
@@ -814,7 +814,7 @@ def _migrate_legacy_signal_data():
             migriert += 1
 
         session.commit()
-        set_setting(_MIGRATIONS_FLAG, datetime.utcnow().isoformat(timespec="seconds"))
+        set_setting(_MIGRATIONS_FLAG, utc_jetzt().isoformat(timespec="seconds"))
         logger.info(
             "Signal-Engine: %d Altsignale migriert (%d bereits ausgewertete Outcomes).",
             migriert, outcomes_gesamt)

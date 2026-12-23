@@ -18,7 +18,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from database import Base
+from database import Base, utc_jetzt
 from snapshot_engine import snapshot_service
 from snapshot_engine.backfill_service import (
     KADENZ_BARS, MIN_VORLAUF_BARS, _ticker_replayen,
@@ -93,7 +93,7 @@ def _outcome(db, faellig: datetime) -> AnalyseSnapshotOutcome:
 
 
 def test_am_faelligkeitstag_wird_nicht_abgefragt(db, ohne_kursdaten):
-    outcome = _outcome(db, datetime.utcnow() - timedelta(hours=1))
+    outcome = _outcome(db, utc_jetzt() - timedelta(hours=1))
     for _ in range(10):  # zehn Drain-Ticks
         outcomes_nachtragen(db)
     assert ohne_kursdaten == []
@@ -101,7 +101,7 @@ def test_am_faelligkeitstag_wird_nicht_abgefragt(db, ohne_kursdaten):
 
 
 def test_fehlender_kurs_in_der_karenz_kostet_keinen_versuch(db, ohne_kursdaten):
-    outcome = _outcome(db, datetime.utcnow() - timedelta(days=4))
+    outcome = _outcome(db, utc_jetzt() - timedelta(days=4))
     for _ in range(10):
         outcomes_nachtragen(db)
     assert ohne_kursdaten  # wurde abgefragt
@@ -110,7 +110,7 @@ def test_fehlender_kurs_in_der_karenz_kostet_keinen_versuch(db, ohne_kursdaten):
 
 
 def test_nach_der_karenz_wird_wie_bisher_aufgegeben(db, ohne_kursdaten):
-    outcome = _outcome(db, datetime.utcnow()
+    outcome = _outcome(db, utc_jetzt()
                        - timedelta(days=snapshot_service.OUTCOME_KARENZ_TAGE + 1))
     for _ in range(snapshot_service.MAX_OUTCOME_VERSUCHE + 2):
         outcomes_nachtragen(db)

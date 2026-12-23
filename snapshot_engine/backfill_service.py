@@ -30,6 +30,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
+from database import utc_jetzt
 from services.scoring import SCORE_VERSION
 from snapshot_engine.models import (
     HORIZONTE_TAGE, AnalyseModus, AnalyseSnapshot, AnalyseSnapshotIndikator,
@@ -113,7 +114,7 @@ def backfill_starten(db: Session, historie_jahre: int = 5,
             return laufender
 
         laufender.status = BackfillStatus.FERTIG
-        laufender.beendet_am = laufender.beendet_am or datetime.utcnow()
+        laufender.beendet_am = laufender.beendet_am or utc_jetzt()
         db.commit()
         logger.info("Backfill: abgearbeiteten Lauf #%d abgeschlossen — starte neuen Lauf.",
                     laufender.id)
@@ -124,7 +125,7 @@ def backfill_starten(db: Session, historie_jahre: int = 5,
 
     job = SignalBackfillJob(
         status=BackfillStatus.LAEUFT,
-        gestartet_am=datetime.utcnow(),
+        gestartet_am=utc_jetzt(),
         ticker_liste_json=json.dumps(tickers),
         historie_jahre=historie_jahre,
         include_smc=include_smc,
@@ -160,7 +161,7 @@ def backfill_abbrechen(db: Session, job_id: Optional[int] = None) -> bool:
         return False
 
     job.status = BackfillStatus.ABGEBROCHEN
-    job.beendet_am = datetime.utcnow()
+    job.beendet_am = utc_jetzt()
     db.commit()
     logger.info("Backfill #%d abgebrochen.", job.id)
     return True
@@ -206,7 +207,7 @@ def aufholung_pruefen(db: Session,
     gescheitert sind — deren Historie ist unvollständig, und ein flacher Lauf
     würde sie nie wieder berühren.
     """
-    jetzt = jetzt or datetime.utcnow()
+    jetzt = jetzt or utc_jetzt()
 
     if aktiver_job(db) is not None:
         return None
@@ -265,7 +266,7 @@ def backfill_schritt(db: Session,
 
     if not offene:
         job.status = BackfillStatus.FERTIG
-        job.beendet_am = datetime.utcnow()
+        job.beendet_am = utc_jetzt()
         db.commit()
         logger.info("Backfill #%d abgeschlossen: %d Ticker, %d Snapshots.",
                     job.id, job.ticker_fertig or 0, job.snapshots_erstellt or 0)
@@ -276,7 +277,7 @@ def backfill_schritt(db: Session,
 
     start_zeit = time.perf_counter()
     tickers = [e.ticker for e in offene]
-    start_datum = datetime.utcnow() - timedelta(days=365 * (job.historie_jahre or 5) + 30)
+    start_datum = utc_jetzt() - timedelta(days=365 * (job.historie_jahre or 5) + 30)
 
     kursdaten = batch_download_ohlcv(
         tickers, start=start_datum, chunk_size=BACKFILL_CHUNK_SIZE,
@@ -298,7 +299,7 @@ def backfill_schritt(db: Session,
             # mehreren Versuchen endgültig aufgeben, sonst verliert ein
             # einzelner Aussetzer einen ganzen Chunk aus dem Lauf.
             eintrag.versuche = (eintrag.versuche or 0) + 1
-            eintrag.bearbeitet_am = datetime.utcnow()
+            eintrag.bearbeitet_am = utc_jetzt()
             if eintrag.versuche >= MAX_TICKER_VERSUCHE:
                 eintrag.status = BackfillStatus.ZU_WENIG_HISTORIE
                 eintrag.fehlermeldung = (
@@ -334,7 +335,7 @@ def backfill_schritt(db: Session,
             anzahl = _ticker_replayen(db, eintrag.ticker, hist, job)
             eintrag.status = BackfillStatus.FERTIG
             eintrag.snapshots_erstellt = anzahl
-            eintrag.bearbeitet_am = datetime.utcnow()
+            eintrag.bearbeitet_am = utc_jetzt()
             job.ticker_fertig = (job.ticker_fertig or 0) + 1
             job.snapshots_erstellt = (job.snapshots_erstellt or 0) + anzahl
             snapshots_gesamt += anzahl
@@ -347,7 +348,7 @@ def backfill_schritt(db: Session,
             if erneut is not None:
                 erneut.status = BackfillStatus.FEHLER
                 erneut.fehlermeldung = str(e)[:500]
-                erneut.bearbeitet_am = datetime.utcnow()
+                erneut.bearbeitet_am = utc_jetzt()
             aktueller_job = db.get(SignalBackfillJob, job.id)
             if aktueller_job is not None:
                 aktueller_job.ticker_fehler = (aktueller_job.ticker_fehler or 0) + 1

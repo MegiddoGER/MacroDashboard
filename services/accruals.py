@@ -52,7 +52,7 @@ from typing import Iterable, Optional
 
 from sqlalchemy.orm import Session
 
-from database import AccrualKennzahl
+from database import AccrualKennzahl, utc_jetzt
 
 logger = logging.getLogger(__name__)
 
@@ -305,7 +305,7 @@ def accruals_backfill(db: Session, tickers: Iterable[str],
             p for (p,) in db.query(AccrualKennzahl.periode_ende)
             .filter(AccrualKennzahl.ticker == ticker).all()
         }
-        jetzt = datetime.utcnow()
+        jetzt = utc_jetzt()
         neu = 0
         for k in kennzahlen:
             if k["periode_ende"] in bekannt:
