@@ -74,3 +74,24 @@ def test_positionsrelevanz_folgt_dem_signal(indikator, signal, erwartet):
     zeile = generate_position_relevance(
         [{"Indikator": indikator, "Signal": signal}], {"pnl_pct": 5.0})[0]
     assert erwartet in zeile["Positionsrelevanz"]
+
+
+@pytest.mark.parametrize("zeile,erwartet", [
+    ({"Indikator": "Bollinger Bänder", "Wert": "Am oberen Rand",
+      "Signal": "Kurs technisch überdehnt"}, "Teilverkauf"),
+    ({"Indikator": "Bollinger Bänder", "Wert": "Am unteren Rand",
+      "Signal": "Kurs stark abgestraft"}, "Kurs stark abgestraft"),
+    ({"Indikator": "Bollinger Bänder", "Wert": "Im Kanal",
+      "Signal": "Normale Volatilität"}, "Normale Volatilität"),
+    ({"Indikator": "DCF Fair Value", "Wert": "12,00 (+3.0%)",
+      "Signal": "Fair bewertet ≈"}, "Fair bewertet"),
+    ({"Indikator": "DCF Fair Value", "Wert": "12,00 (+400.0%)",
+      "Signal": "Nicht belastbar: kein Beta"}, "keine Aussage"),
+    ({"Indikator": "Insider-Sentiment", "Wert": "0 Käufer / 17 Verkäufer",
+      "Signal": "SEC Form 4, 6 Mon. bis 30.09.2026"}, "Nur zur Information"),
+])
+def test_positionsrelevanz_liest_das_richtige_feld(zeile, erwartet):
+    """Bollinger steht in `Wert`; ein unbrauchbarer DCF ist nicht „fair“."""
+    from services.position_analysis import generate_position_relevance
+    ergebnis = generate_position_relevance([zeile], {"pnl_pct": 5.0})[0]
+    assert erwartet in ergebnis["Positionsrelevanz"]

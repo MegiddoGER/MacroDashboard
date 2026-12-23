@@ -326,10 +326,8 @@ def calc_performance_metrics(current_prices: dict[str, float] | None = None) -> 
                     np.mean(excess_returns) / np.std(excess_returns) * np.sqrt(252), 2)
 
             # Sortino Ratio (nur Downside-Volatilität, gemessen gegen Risk-Free Rate)
-            downside = returns[returns < rf_daily]
-            if len(downside) > 0 and np.std(downside) > 0:
-                metrics.sortino_ratio = round(
-                    (np.mean(returns) - rf_daily) / np.std(downside) * np.sqrt(252), 2)
+            from services.risk import sortino_ratio
+            metrics.sortino_ratio = sortino_ratio(returns, rf_daily)
 
             # Max Drawdown
             cummax = np.maximum.accumulate(portfolio_series)

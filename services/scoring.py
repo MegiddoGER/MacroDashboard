@@ -330,7 +330,7 @@ def _score_trend(close, high, low, volume, result: ScoreResult):
     # Checklist
     if trend_macro_bullish and cross_bullish:
         result.checklist.append({"Indikator": "Trend (SMAs)", "Wert": "Stark Aufwärts",
-            "Signal": "Intakter Aufwärtstrend (Kurs > SMA 200, Golden Cross)"})
+            "Signal": "Intakter Aufwärtstrend (Kurs > SMA 200, SMA 20 > SMA 50)"})
     elif trend_macro_bearish and cross_bullish:
         result.checklist.append({"Indikator": "Trend (SMAs)", "Wert": "Erholung",
             "Signal": "️ Kurzfristiges Aufwärtsmomentum im übergeordneten Abwärtstrend"})
@@ -339,7 +339,7 @@ def _score_trend(close, high, low, volume, result: ScoreResult):
             "Signal": "️ Kurzfristige Schwäche im übergeordneten Aufwärtstrend"})
     else:
         result.checklist.append({"Indikator": "Trend (SMAs)", "Wert": "Abwärts",
-            "Signal": "Intakter Abwärtstrend (Kurs < SMA 200, Death Cross)"})
+            "Signal": "Intakter Abwärtstrend (Kurs < SMA 200, SMA 20 < SMA 50)"})
 
     if macd_bullish:
         result.checklist.append({"Indikator": "MACD", "Wert": "MACD > Signal",

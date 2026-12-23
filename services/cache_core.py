@@ -14,7 +14,7 @@ from services.market_data import (
     get_stock_details, get_german_inflation, get_stock_listings,
     get_correlation_matrix, get_sector_performance,
     get_earnings_dates, get_sp500_components,
-    get_components_performance
+    get_components_performance, get_umschlagshaeufigkeit
 )
 from services.news import get_regional_news, get_company_news
 from services.economic_calendar import get_upcoming_events, get_calendar_summary, get_events_for_ticker
@@ -81,6 +81,9 @@ _index_membership_cache = TTLCache(maxsize=5, ttl=86400)
 # großen Titel über mehrere tausend Zeilen läuft. Eine Stunde, weil sich der
 # Bestand nur durch einen Backfill ändert und nicht durch den Kursverlauf.
 _sec_fundamentals_cache = TTLCache(maxsize=100, ttl=3600)
+
+# Kennzahlen aus dem Jahresabschluss ändern sich einmal im Jahr.
+_umschlag_cache = TTLCache(maxsize=100, ttl=86400)
 
 # News / Kalender
 _regional_news_cache = TTLCache(maxsize=20, ttl=600)
@@ -205,6 +208,11 @@ def cached_sp500_components():
 @cached(_index_membership_cache, lock=_lock)
 def cached_sp500_aufnahmedaten():
     return sp500_aufnahmedaten()
+
+
+@cached(_umschlag_cache, lock=_lock)
+def cached_umschlagshaeufigkeit(ticker: str):
+    return get_umschlagshaeufigkeit(ticker)
 
 
 @cached(_sec_fundamentals_cache, lock=_lock)
@@ -333,6 +341,6 @@ def clear_all_caches():
         _hit_rate_cache,
         _emittenten_schwelle_cache,
         _components_perf_cache, _index_membership_cache,
-        _sec_fundamentals_cache,
+        _sec_fundamentals_cache, _umschlag_cache,
     ]:
         cache.clear()

@@ -32,7 +32,7 @@ def calc_excess_returns(info: dict) -> dict:
         "book_value": book_value,
         "excess_return_margin": excess_return_margin,
         "excess_return_value": excess_return_value,
-        "is_undervalued": excess_return_margin > 0
+        "ist_wertschoepfend": excess_return_margin > 0
     }
 
 def calc_rule_of_40(info: dict) -> dict:
@@ -57,16 +57,15 @@ def calc_rule_of_40(info: dict) -> dict:
         "is_healthy": rule_of_40_score >= 40.0
     }
 
-def calc_hardware_cycle(info: dict) -> dict:
+def calc_hardware_cycle(info: dict, umschlag: dict | None = None) -> dict:
     ev_ebitda = _safe_float(info.get("enterpriseToEbitda"), 0.0)
     price_to_book = _safe_float(info.get("priceToBook"), 0.0)
-    inventory_turnover = _safe_float(info.get("inventoryTurnover"), 0.0)
     
     # Cyclic check: Low EV/EBITDA but high P/B implies earnings are at peak cycle.
     return {
         "ev_ebitda": ev_ebitda,
         "price_to_book": price_to_book,
-        "inventory_turnover": inventory_turnover,
+        "inventory_turnover": (umschlag or {}).get("lager"),
         "book_to_bill": "N/A (Spezialdaten)",
         "is_value_trap_warning": ev_ebitda < 8 and price_to_book > 5
     }
@@ -155,14 +154,12 @@ def calc_defense_metrics(info: dict) -> dict:
         "is_highly_profitable": ev_ebitda > 0 and ev_ebitda < 15 and operating_margin > 0.10
     }
 
-def calc_auto_metrics(info: dict) -> dict:
+def calc_auto_metrics(info: dict, umschlag: dict | None = None) -> dict:
     pe_ratio = _safe_float(info.get("trailingPE"), 0.0)
     
-    # Asset Turnover = Revenue / Total Assets
-    rev = _safe_float(info.get("totalRevenue"), 0.0)
-    assets = _safe_float(info.get("totalAssets"), 0.0)
-    asset_turnover = (rev / assets) if assets > 0 else 0.0
-    
+    # Umsatz je Bilanzsumme; None, wenn der Jahresabschluss fehlt.
+    asset_turnover = (umschlag or {}).get("kapital")
+
     # ROIC Proxy via ROA
     roa = _safe_float(info.get("returnOnAssets"), 0.0)
     
@@ -170,7 +167,7 @@ def calc_auto_metrics(info: dict) -> dict:
         "pe_ratio": pe_ratio,
         "asset_turnover": asset_turnover,
         "roa_proxy_roic": roa,
-        "is_efficient_allocator": asset_turnover > 0.5 and roa > 0.05 and pe_ratio < 15 and pe_ratio > 0
+        "is_efficient_allocator": (asset_turnover or 0.0) > 0.5 and roa > 0.05 and pe_ratio < 15 and pe_ratio > 0
     }
 
 def calc_machinery_metrics(info: dict) -> dict:
@@ -205,12 +202,14 @@ def determine_sector_category(stats: dict, details: dict) -> tuple:
     if "financial" in yfin_sector or "insurance" in yfin_sector:
         sector_cat = "finanzen"
         tab_name = "Excess Returns (Finanzen)"
-    elif "technology" in yfin_sector or "software" in yfin_sector:
-        sector_cat = "tech"
-        tab_name = " Rule of 40 (Tech/SaaS)"
+    # Vor dem Sektor geprüft: Halbleiter und Hardware führt Yahoo unter
+    # "Technology", die Rule of 40 gilt aber für Softwarefirmen.
     elif "semiconductor" in yfin_industry or "hardware" in yfin_industry:
         sector_cat = "hardware"
         tab_name = " EV/EBITDA-Zyklik (Hardware)"
+    elif "technology" in yfin_sector or "software" in yfin_sector:
+        sector_cat = "tech"
+        tab_name = " Rule of 40 (Tech/SaaS)"
     elif "healthcare" in yfin_sector or "biotech" in yfin_sector or "pharm" in yfin_sector:
         sector_cat = "pharma"
         tab_name = " rNPV Proxy (Pharma)"

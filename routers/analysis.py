@@ -28,12 +28,12 @@ logger = logging.getLogger(__name__)
 from services.cache_core import (
     cached_stock_details, cached_company_news,
     cached_options_overview, cached_events_for_ticker,
-    cached_correlation,
+    cached_correlation, cached_umschlagshaeufigkeit,
 )
 from services.watchlist import load_watchlist, resolve_ticker
 from services.technical import (
     calc_macd, calc_bollinger, calc_stochastic,
-    calc_technical_summary, calc_atr, calc_position_sizing,
+    calc_technical_summary, calc_atr,
     detect_liquidity_sweeps, calc_swing_signals, calc_order_flow,
     calc_rsi,
 )
@@ -455,7 +455,8 @@ def _build_analysis_context(raw_input: str, time_filter: str) -> dict | str:
             result_data["result"] = calc_rule_of_40(info_data)
         elif sector_cat == "hardware":
             from services.valuation import calc_hardware_cycle
-            result_data["result"] = calc_hardware_cycle(info_data)
+            result_data["result"] = calc_hardware_cycle(
+                info_data, cached_umschlagshaeufigkeit(ticker))
         elif sector_cat == "pharma":
             from services.valuation import calc_rnpv_proxy
             result_data["result"] = calc_rnpv_proxy(info_data)
@@ -473,7 +474,8 @@ def _build_analysis_context(raw_input: str, time_filter: str) -> dict | str:
             result_data["result"] = calc_defense_metrics(info_data)
         elif sector_cat == "auto":
             from services.valuation import calc_auto_metrics
-            result_data["result"] = calc_auto_metrics(info_data)
+            result_data["result"] = calc_auto_metrics(
+                info_data, cached_umschlagshaeufigkeit(ticker))
         elif sector_cat == "maschinenbau":
             from services.valuation import calc_machinery_metrics
             result_data["result"] = calc_machinery_metrics(info_data)
@@ -743,18 +745,6 @@ def _build_analysis_context(raw_input: str, time_filter: str) -> dict | str:
     except Exception:
         pass
 
-    ps_defaults = None
-    try:
-        if atr_val and stats.get("current_price"):
-            ps_defaults = calc_position_sizing(
-                current_price=stats["current_price"],
-                atr_val=atr_val,
-                portfolio_value=10000,
-                max_risk_pct=0.02,
-            )
-    except Exception:
-        pass
-
     # === Build context ===
     ctx = {
         "ticker": ticker,
@@ -794,7 +784,6 @@ def _build_analysis_context(raw_input: str, time_filter: str) -> dict | str:
         "signal_history": signal_history,
         "corr_chart": corr_chart,
         "kursverhalten": kursverhalten_data,
-        "ps_defaults": ps_defaults,
         "info_data": info_data,
         "fmt_price": _fmt_price,
         "fmt_big": _fmt_big,

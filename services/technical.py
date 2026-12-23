@@ -670,11 +670,11 @@ def calc_technical_summary(stats: dict, hist: pd.DataFrame, info: dict | None = 
     adx_strong = signals.get("adx_strong", False)
 
     if trend_macro_bullish and cross_bullish:
-        macro = "Intakter Aufwärtstrend auf allen Zeitebenen (Kurs > SMA 200, Golden Cross)."
+        macro = "Intakter Aufwärtstrend auf allen Zeitebenen (Kurs > SMA 200, SMA 20 > SMA 50)."
     elif trend_macro_bullish and cross_bearish:
-        macro = "Langfristig Aufwärtstrend, kurzfristig Korrektur (Death Cross bei intaktem SMA 200)."
+        macro = "Langfristig Aufwärtstrend, kurzfristig Korrektur (SMA 20 < SMA 50 bei Kurs über SMA 200)."
     elif trend_macro_bearish and cross_bearish:
-        macro = "Klarer Abwärtstrend — Kurs unter SMA 200 und SMA 50 < SMA 200."
+        macro = "Klarer Abwärtstrend — Kurs unter SMA 200 und SMA 20 < SMA 50."
     elif trend_macro_bearish and cross_bullish:
         macro = "Übergeordnet Abwärtstrend, kurzfristig Erholungsansatz (mögliche Bodenbildung)."
     else:

@@ -113,9 +113,9 @@ def generate_position_relevance(checklist: list, position_data: dict) -> list:
                 entry["Positionsrelevanz"] = "Volumentrend neutral — kein Handlungssignal."
 
         elif "Bollinger" in indicator:
-            if "oberen" in entry.get("Signal", "").lower():
+            if "oberen" in entry.get("Wert", "").lower():
                 entry["Positionsrelevanz"] = "Kurs technisch überdehnt — Teilverkauf zur Gewinnsicherung erwägen."
-            elif "unteren" in entry.get("Signal", "").lower():
+            elif "unteren" in entry.get("Wert", "").lower():
                 entry["Positionsrelevanz"] = "Kurs stark abgestraft — möglicher Einstiegspunkt für Aufstockung."
             else:
                 entry["Positionsrelevanz"] = "Normale Volatilität — kein Handlungsbedarf."
@@ -131,8 +131,10 @@ def generate_position_relevance(checklist: list, position_data: dict) -> list:
                     entry["Positionsrelevanz"] = "Gewinnmitnahme fundamental gestützt — Kurs über Fair Value."
                 else:
                     entry["Positionsrelevanz"] = "Position sowohl im Verlust als auch überbewertet — kritische Lage."
-            else:
+            elif "Fair bewertet" in entry.get("Signal", ""):
                 entry["Positionsrelevanz"] = "Fair bewertet — kein fundamentaler Handlungsdruck."
+            else:
+                entry["Positionsrelevanz"] = "DCF nicht belastbar — keine Aussage für die Position."
 
         elif "Bilanz" in indicator:
             if "Solide" in entry.get("Signal", "") or "↑" in entry.get("Signal", ""):
@@ -143,12 +145,7 @@ def generate_position_relevance(checklist: list, position_data: dict) -> list:
                 entry["Positionsrelevanz"] = "Bilanz akzeptabel — kein zusätzliches Risiko für die Position."
 
         elif "Insider" in indicator and "Kongress" not in indicator and "Institutionell" not in indicator:
-            if "Netto-Käufe" in entry.get("Signal", ""):
-                entry["Positionsrelevanz"] = "Insider kaufen — unterstützt die Halteentscheidung."
-            elif "Netto-Verkäufe" in entry.get("Signal", ""):
-                entry["Positionsrelevanz"] = "Insider verkaufen — Warnsignal für bestehende Positionen."
-            else:
-                entry["Positionsrelevanz"] = "Insider-Aktivität neutral — kein zusätzliches Signal."
+            entry["Positionsrelevanz"] = "Nur zur Information — Insiderkäufe tragen keinen belegten Vorsprung."
 
         elif "Analysten" in indicator:
             if "Strong Buy" in entry.get("Signal", ""):

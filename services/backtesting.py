@@ -368,10 +368,8 @@ class BacktestEngine:
         # Sortino Ratio (nur Downside-Volatilität, gemessen gegen Risk-Free Rate)
         sortino = None
         if len(daily_returns) > 5:
-            downside = daily_returns[daily_returns < rf_daily]
-            if len(downside) > 0 and np.std(downside) > 0:
-                sortino = round(
-                    (np.mean(daily_returns) - rf_daily) / np.std(downside) * np.sqrt(252), 2)
+            from services.risk import sortino_ratio
+            sortino = sortino_ratio(daily_returns, rf_daily)
 
         # Calmar Ratio (Ann. Return / Max DD)
         calmar = None

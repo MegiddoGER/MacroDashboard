@@ -730,7 +730,7 @@
         <div class="src-param"><span class="src-param-key">Annualisierung</span><span class="src-param-val">× √252</span></div>
       </div>
       <div class="src-formula">Sharpe = mean(excess) / std(excess) × √252</div>
-      <div class="src-formula">Sortino = (mean(R) − Rf) / std(downside) × √252</div>
+      <div class="src-formula">Sortino = (mean(R) − Rf) / √mean(min(R − Rf, 0)²) × √252</div>
       <div class="src-warn">
         <strong>PRÜFEN: Inkonsistenz</strong>
         Risk-Free Rate ist hier hardcoded auf 4%, während DCF/WACC die dynamische Rate von ^TNX verwendet. Sollte vereinheitlicht werden.
@@ -982,28 +982,28 @@
 <div class="tab-content" id="tab-stops">
   <div class="card" style="margin-bottom:var(--gap);">
     <h4> Stops & Position Sizing</h4>
-    <p class="caption">ATR-basierte Stops, Chandelier Exit, Kelly Criterion und CRV-basierter Take-Profit.</p>
+    <p class="caption">ATR-basierte Stops, Chandelier Exit, festes Risiko je Trade und CRV-basierter Take-Profit.</p>
   </div>
 
-  <!-- Kelly Criterion -->
-  <div class="src-entry" data-type="formula" data-search="kelly criterion half kelly position sizing win rate technical.py positionsgröße">
+  <!-- Festes Risiko je Trade -->
+  <div class="src-entry" data-type="formula" data-search="festes risiko fixed fractional position sizing atr stop positionsgröße">
     <div class="src-header" onclick="toggleSrc(this)">
       <div class="src-title-wrap">
         <span class="src-badge src-badge--formula">Formel</span>
-        <span class="src-title">Kelly Criterion (Half Kelly)</span>
+        <span class="src-title">Festes Risiko je Trade</span>
       </div>
       <div class="src-meta">
-        <span class="src-file">technical.py:602–609</span>
+        <span class="src-file">analysis_content.html</span>
         <span class="src-chevron">▼</span>
       </div>
     </div>
     <div class="src-body"><div class="src-body-inner"><div class="src-details">
-      <div class="src-formula">f* = (W × R − L) / R   →   Half-Kelly = f*/2   →   Max 25%</div>
+      <div class="src-formula">Stückzahl = min(Kapital × Risiko% / (1,5 × ATR), Kapital / Kurs)</div>
       <div class="src-params">
-        <div class="src-param"><span class="src-param-key">Win Rate</span><span class="src-param-val">Aus Signal-DB oder Default 50%</span></div>
-        <div class="src-param"><span class="src-param-key">Clamp</span><span class="src-param-val">[0%, 25%]</span></div>
+        <div class="src-param"><span class="src-param-key">Risiko je Trade</span><span class="src-param-val">Einstellbar, Vorgabe 2%</span></div>
+        <div class="src-param"><span class="src-param-key">Obergrenze</span><span class="src-param-val">100% des Kapitals (kein Hebel)</span></div>
       </div>
-      <p>Optimale Positionsgröße nach Kelly. Half-Kelly als konservative Variante. Deckelung auf 25% des Gesamtkapitals.</p>
+      <p>Der Verlust beim Stop bleibt auf den gewählten Anteil begrenzt. Eine Kelly-Größe gibt es erst wieder, wenn 30 eigene Trades abgeschlossen sind: aus der Signal-Historie gerechnet war sie die Marktdrift, für jede Aktie dieselbe Zahl.</p>
       <div class="src-used-in">
         <span class="src-used-tag">Position Sizing Tab</span>
       </div>

@@ -766,7 +766,7 @@ function filterCongress(type, btn) {
   <div class="metric-card"><div class="metric-label">Excess Return Marge</div><div class="metric-value {% if qr.excess_return_margin > 0 %}positive{% else %}negative{% endif %}">{{ "%+.1f %%"|format(qr.excess_return_margin * 100) }}</div></div>
   <div class="metric-card"><div class="metric-label">Buchwert / Aktie</div><div class="metric-value">{{ "%.2f €"|format(qr.book_value) }}</div></div>
 </div>
-{% if qr.is_undervalued %}
+{% if qr.ist_wertschoepfend %}
 <div class="alert alert-success">ROE > Eigenkapitalkosten → Wertschöpfend (Excess Return: {{ "%+.1f"|format(qr.excess_return_margin * 100) }}%)</div>
 {% else %}
 <div class="alert alert-warning">ROE < Eigenkapitalkosten → Wertvernichtend</div>
@@ -788,7 +788,7 @@ function filterCongress(type, btn) {
 <div class="grid-3" style="gap:12px;margin-bottom:12px;">
   <div class="metric-card"><div class="metric-label">EV/EBITDA</div><div class="metric-value">{{ "%.1f"|format(qr.ev_ebitda) }}</div></div>
   <div class="metric-card"><div class="metric-label">Price/Book</div><div class="metric-value">{{ "%.1f"|format(qr.price_to_book) }}</div></div>
-  <div class="metric-card"><div class="metric-label">Inventory Turnover</div><div class="metric-value">{{ "%.1f"|format(qr.inventory_turnover) }}</div></div>
+  <div class="metric-card"><div class="metric-label">Inventory Turnover</div><div class="metric-value">{{ "%.1f"|format(qr.inventory_turnover) if qr.inventory_turnover is not none else "—" }}</div></div>
 </div>
 {% if qr.is_value_trap_warning %}
 <div class="alert alert-warning">Mögliche Value Trap: Niedriges EV/EBITDA ({{ "%.1f"|format(qr.ev_ebitda) }}) + hohes P/B ({{ "%.1f"|format(qr.price_to_book) }}) — Earnings möglicherweise am Zyklus-Peak</div>
@@ -833,7 +833,7 @@ function filterCongress(type, btn) {
 {% elif sc == "auto" %}
 <div class="grid-3" style="gap:12px;margin-bottom:12px;">
   <div class="metric-card"><div class="metric-label">P/E Ratio</div><div class="metric-value">{{ "%.1f"|format(qr.pe_ratio) }}</div></div>
-  <div class="metric-card"><div class="metric-label">Asset Turnover</div><div class="metric-value">{{ "%.2f"|format(qr.asset_turnover) }}</div></div>
+  <div class="metric-card"><div class="metric-label">Asset Turnover</div><div class="metric-value">{{ "%.2f"|format(qr.asset_turnover) if qr.asset_turnover is not none else "—" }}</div></div>
   <div class="metric-card"><div class="metric-label">ROIC (Proxy)</div><div class="metric-value">{{ "%.1f %%"|format(qr.roa_proxy_roic * 100) }}</div></div>
 </div>
 {% if qr.is_efficient_allocator %}
@@ -1216,10 +1216,10 @@ function filterCongress(type, btn) {
 </div>
 {% endif %}
 
-<!-- ═══ Position Sizing (Kelly + ATR) — Interactive ═══ -->
+<!-- ═══ Position Sizing (festes Risiko, ATR) — Interactive ═══ -->
 {% if atr_val and stats.get('current_price') %}
 <hr>
-<h4> Position Sizing (Kelly + ATR)</h4>
+<h4> Position Sizing (festes Risiko, ATR)</h4>
 <p class="caption">Bestimmt, wie viele Aktien du kaufen solltest — basierend auf deinem Gesamtkapital, dem aktuellen Kurs und der Volatilität (ATR).</p>
 
 <div class="grid-2" style="gap:12px;margin-bottom:16px;">
@@ -1241,18 +1241,15 @@ function filterCongress(type, btn) {
   <div class="metric-card"><div class="metric-label">Positionswert</div><div class="metric-value" id="ps-posval">—</div><div class="metric-delta neutral" id="ps-pospct">—</div></div>
   <div class="metric-card"><div class="metric-label">Max. Verlust bei Stop</div><div class="metric-value" id="ps-riskcur">—</div><div class="metric-delta neutral" id="ps-riskpct">—</div></div>
 </div>
-<div class="grid-4" style="gap:12px;margin-bottom:12px;" id="ps-results-bottom">
+<div class="grid-2" style="gap:12px;margin-bottom:12px;" id="ps-results-bottom">
   <div class="metric-card"><div class="metric-label">Stop-Loss</div><div class="metric-value" id="ps-sl">—</div><div class="metric-delta neutral" id="ps-sldist">—</div></div>
   <div class="metric-card"><div class="metric-label">Take-Profit</div><div class="metric-value" id="ps-tp">—</div><div class="metric-delta neutral" id="ps-tpdist">—</div></div>
-  <div class="metric-card"><div class="metric-label">Kelly-Anteil</div><div class="metric-value" id="ps-kelly">{% if ps_defaults %}{{ "%.1f"|format(ps_defaults.kelly_fraction_pct) }}%{% else %}—{% endif %}</div></div>
-  <div class="metric-card"><div class="metric-label">Kelly-Stückzahl</div><div class="metric-value" id="ps-kellyshares">{% if ps_defaults %}{{ ps_defaults.kelly_shares }}{% else %}—{% endif %}</div></div>
 </div>
 <div class="alert alert-info" style="font-size:0.85rem;">
   <b>So liest du das:</b><br>
   • <b>Entry</b> = Aktueller Kurs (dein Einstiegspunkt)<br>
   • <b>Stop-Loss</b> = 1,5× ATR unter dem Entry — automatischer Verkauf bei diesem Kurs<br>
-  • <b>Take-Profit</b> = 2,5× ATR über dem Entry — Gewinnmitnahme (R:R ≈ 1:1,67)<br>
-  • <b>Kelly-Anteil</b> = Mathematisch optimale Positionsgröße (gekappt bei 25%)
+  • <b>Take-Profit</b> = 2,5× ATR über dem Entry — Gewinnmitnahme (R:R ≈ 1:1,67)
 </div>
 <script>
 (function(){
@@ -1273,14 +1270,16 @@ function filterCongress(type, btn) {
     var sl = price - stopDist;
     var tp = price + 2.5 * atr;
     var riskEur = pv * riskPct;
-    var shares = stopDist > 0 ? Math.floor(riskEur / stopDist) : 0;
+    // Ohne Hebel: nie mehr kaufen, als das Kapital hergibt.
+    var shares = stopDist > 0 ? Math.floor(Math.min(riskEur / stopDist, pv / price)) : 0;
+    var verlust = shares * stopDist;
     var posVal = shares * price;
     var posPct = pv > 0 ? (posVal / pv * 100) : 0;
     document.getElementById('ps-shares').textContent = shares + ' Stück';
     document.getElementById('ps-posval').textContent = posVal.toLocaleString('de-DE', {minimumFractionDigits:2, maximumFractionDigits:2}) + ' €';
     document.getElementById('ps-pospct').textContent = posPct.toFixed(1) + '% des Portfolios';
-    document.getElementById('ps-riskcur').textContent = riskEur.toLocaleString('de-DE', {minimumFractionDigits:2, maximumFractionDigits:2}) + ' €';
-    document.getElementById('ps-riskpct').textContent = (riskPct * 100).toFixed(1) + '% vom Portfolio';
+    document.getElementById('ps-riskcur').textContent = verlust.toLocaleString('de-DE', {minimumFractionDigits:2, maximumFractionDigits:2}) + ' €';
+    document.getElementById('ps-riskpct').textContent = (verlust / pv * 100).toFixed(1) + '% vom Portfolio';
     document.getElementById('ps-sl').textContent = sl.toLocaleString('de-DE', {minimumFractionDigits:2, maximumFractionDigits:2}) + ' €';
     document.getElementById('ps-sldist').textContent = '-' + stopDist.toLocaleString('de-DE', {minimumFractionDigits:2, maximumFractionDigits:2}) + ' (1.5× ATR)';
     document.getElementById('ps-tp').textContent = tp.toLocaleString('de-DE', {minimumFractionDigits:2, maximumFractionDigits:2}) + ' €';

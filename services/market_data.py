@@ -72,6 +72,11 @@ def get_history(ticker: str, period: str = "1y") -> pd.DataFrame | None:
         hist = tk.history(period=period)
         if hist.empty:
             return None
+        # Yahoo liefert für den laufenden Tag mitunter eine Zeile ohne Schlusskurs.
+        # Sie ließ am 2026-08-11 und 08-30 insgesamt 116 Snapshots scheitern.
+        hist = hist.dropna(subset=["Close"])
+        if hist.empty:
+            return None
         if hist.index.tz is not None:
             hist.index = hist.index.tz_localize(None)
         return hist
@@ -221,6 +226,36 @@ def _umsatz_jahreswerte(tk) -> list[float]:
     except Exception as exc:
         logger.warning("Gewinn- und Verlustrechnung nicht lesbar: %s", exc)
         return []
+
+
+def get_umschlagshaeufigkeit(ticker: str) -> dict:
+    """Kapital- und Lagerumschlag aus dem jüngsten Jahresabschluss.
+
+    `info` führt weder `totalAssets` noch `inventoryTurnover` (geprüft am
+    2026-12-23 an BMW, F, NVDA, DELL, HPQ). Fehlende Werte bleiben None.
+    """
+    try:
+        tk = yf.Ticker(ticker)
+        bilanz, guv = tk.balance_sheet, tk.income_stmt
+        if bilanz is None or bilanz.empty or guv is None or guv.empty:
+            return {}
+        stichtag = max(set(bilanz.columns) & set(guv.columns), default=None)
+        if stichtag is None:
+            return {}
+
+        def _quote(zaehler: str, nenner: str) -> float | None:
+            if zaehler not in guv.index or nenner not in bilanz.index:
+                return None
+            oben, unten = guv.at[zaehler, stichtag], bilanz.at[nenner, stichtag]
+            if pd.isna(oben) or pd.isna(unten) or unten <= 0:
+                return None
+            return float(oben / unten)
+
+        return {"kapital": _quote("Total Revenue", "Total Assets"),
+                "lager": _quote("Cost Of Revenue", "Inventory")}
+    except Exception as exc:
+        logger.warning("Umschlagshäufigkeit für %s nicht lesbar: %s", ticker, exc)
+        return {}
 
 
 def get_stock_details(ticker: str) -> dict | None:

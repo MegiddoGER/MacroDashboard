@@ -59,6 +59,20 @@ class RiskMetrics:
 # Value at Risk (Monte Carlo)
 # ---------------------------------------------------------------------------
 
+def sortino_ratio(renditen: np.ndarray, rf_taeglich: float) -> float | None:
+    """Annualisierte Sortino Ratio aus Tagesrenditen (Dezimal).
+
+    Die Abweichung nach unten zählt über ALLE Tage, Gewinntage mit null. Die
+    Standardabweichung nur der Verlusttage misst deren Streuung untereinander:
+    jeden Tag −1 % ergäbe dort null Risiko (Audit 2026-11-16, §5).
+    """
+    ueber = np.asarray(renditen, dtype=float) - rf_taeglich
+    abwaerts = np.sqrt(np.mean(np.minimum(ueber, 0.0) ** 2)) if len(ueber) else 0.0
+    if not abwaerts > 0:
+        return None
+    return round(float(np.mean(ueber) / abwaerts * np.sqrt(252)), 2)
+
+
 def calc_portfolio_var(positions: list[dict],
                        current_prices: dict[str, float],
                        n_simulations: int = 10000,
