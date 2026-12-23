@@ -60,13 +60,17 @@ Sie wechselt von Snapshot zu Snapshot in **44 %** der Fälle die Richtung (heuti
 
 Belegt ist allein die Nettoemission. Alles andere in der Substanz ist plausibel, aber ungemessen.
 
+### Sentiment (A8)
+
+1.859 LIVE-Zeilen mit Wert (03.09. bis 30.09., nur Merkmale): 88 % sind positiv, 81 % erreichen die Stufe „Stark Bullish“. Der Wert ist ein Dauerzustand. Gegen den eigenen Median des Titels wird er symmetrisch (24 % darüber, 27 % darunter, je 0,05 Abstand). Fünf oder mehr Werte haben aber erst 77 von 599 Titeln. Der Rohwert sollte deshalb weiter gespeichert werden, auch wenn er nicht zählt.
+
 ### Fehlende Kategorien
 
-Punkt 4 des Plans (Gewichte umverteilen) ändert auf den 141 LIVE-Zeilen **nichts**: Fehlende Nachrichten zählen heute als „vorhanden, Wert 0“. Zuerst muss Fehlendes als fehlend gelten.
+Punkt 4 des Plans (Gewichte umverteilen) ändert auf den 141 LIVE-Zeilen **nichts**. Seit 2.5.0 zählen fehlende Nachrichten absichtlich wie neutrale, damit ein Ausfall der Quelle das Gewicht nicht verschiebt. Mit dem Sentiment fällt diese Frage weg; umverteilt wird dann nur dessen Gewicht.
 
 ## Vorschlag
 
-**Schritt 1, Version 2.6.0 (klein).** Institutioneller Anteil, Kongress, Analysten, Sentiment und Euphorie-Falle auf 0, Fehlendes als fehlend werten und umverteilen. Auf den LIVE-Zeilen durchgerechnet (Euphorie-Falle nicht gesondert): KAUF 22 → 17 %, VERKAUF 10 → 19 %, andere Richtung bei 20 % der Titel.
+**Schritt 1, Version 2.6.0 (klein).** Institutioneller Anteil, Kongress, Analysten, Sentiment und Euphorie-Falle auf 0, das Gewicht des Sentiments auf die übrigen Kategorien verteilen. Dazu die gespeicherte Richtung der Quartalszahlen an die Schwelle des Scores angleichen (±5 % statt Vorzeichen, Audit §5). Auf den LIVE-Zeilen durchgerechnet (Euphorie-Falle nicht gesondert): KAUF 22 → 17 %, VERKAUF 10 → 19 %, andere Richtung bei 20 % der Titel.
 
 **Schritt 2, Version 3.0.0.**
 - **Timing** (0 bis 100): Trend = SMA 200, Cross, POC, vorzeichentreu; Überdehnung = RSI, Stochastik, %B, VWMA. Beide auf gleiche Streuung gebracht, je eine Stimme. Die Streuungen kommen fest aus TRAIN.
