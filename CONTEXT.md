@@ -610,6 +610,26 @@ Befund nicht, aber es ist die eine Beobachtung, die gegen ihn steht.
    und ob er dafür ausgegeben wird, ist eine Entscheidung des Besitzers
    (siehe §5).
 
+### Gegenprobe Martineau (2026-12-23): der Effekt sitzt nicht in den kleinen Titeln
+
+`py pead_groesse_cli.py`, TRAIN, 7 Tage, 135.325 Beobachtungen, Regel vor dem
+Lauf festgelegt. Verglichen wird Q1 mit dem Rest derselben Größenklassen, der
+Fehler ist je Kalenderwoche gebündelt.
+
+| Klassen nach Dollar-Umsatz | Q1 gegen den Rest | z | Jahre negativ |
+|---|---|---|---|
+| 1–2 (dünnster Handel) | −0,8 pp | −1,2 | 7/9 |
+| 3–5 | −1,4 pp | −2,3 | 8/9 |
+| alle | −1,1 pp | −2,2 | 8/9 |
+
+Martineaus Erklärung (nur noch Microcaps) trägt für diesen Bestand nicht: der
+Effekt ist bei den größeren Titeln mindestens so groß. Einzeln erreicht nur
+Klasse 5 z = −2,0. Das Universum enthält auch in Klasse 1 keine Microcaps, die
+Aussage gilt also nur innerhalb großer Titel. 2025 (Teiljahr) bleibt umgekehrt.
+
+**Folge:** PEAD bleibt ein schwacher Meidungskandidat und geht nicht in den
+Score. Der Holdout ist verbraucht; bestätigen können ihn nur neue LIVE-Zeilen.
+
 ---
 
 ## 2f. Analystenrevisionen: die Kaufseite leuchtet — und ist zur Hälfte der Kurs
